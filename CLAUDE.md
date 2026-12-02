@@ -14,23 +14,23 @@ The brief lives locally in `brief/` (git-ignored). Never commit it.
 - Each stage ends with a draft of its deliverable written to the repo, so page limits are visible early.
 - The 9 questions in the brief are a checklist reviewed at the end of every stage.
 - Claude flags every claim that needs external verification (cloud prices, engine limits, benchmarks).
-- **Do not over-design.** Total budget is 4–6 hours. Prefer the simplest design that meets the numbers
-  and that a team of 6 can run on-call. Track time against the stage budget below.
+- **Do not over-design.** Prefer the simplest design that meets the numbers and that a team of 6 can
+  run on-call. Time is not a constraint on decisions.
 
 ## Stages (specs before code: spec-driven development)
-| # | Stage | Deliverable | Budget |
-|---|---|---|---|
-| 0 | Ground rules, repo, privacy hooks | `CLAUDE.md`, hooks | 20m |
-| 1 | Brief analysis: requirements, gaps, conflicts, questions | `docs/assumptions.md` | 30m |
-| 2 | Domain and invariants (no technology) | notes feeding 4–6 | 30m |
-| 3 | Numbers: capacity, settlement throughput, storage, hot spots | `docs/operations.md` (capacity) | 30m |
-| 4 | Key decisions, one by one; decide whether to build a code slice | `docs/decisions/` (5–8 ADRs) | 60m |
-| 5 | Architecture: context, containers, sequences, code organization | `docs/architecture.md` | 40m |
-| 6 | Data and events: schemas, consistency, catalog, versioning | `docs/data-and-events.md` | 40m |
-| 7 | Operations: SLOs, failure modes, 10x, rollout, cost | `docs/operations.md` | 30m |
-| 8 | Specs for an AI agent: tasks, acceptance criteria, guardrails | `specs/` | 30m |
-| 9 | Code slice (only if decided in stage 4), built against the specs | `src/` | 45m |
-| 10 | Synthesis: README, AI notes, page-limit review, defense rehearsal | `README.md`, `ai/notes.md` | 30m |
+| # | Stage | Deliverable |
+|---|---|---|
+| 0 | Ground rules, repo, privacy hooks | `CLAUDE.md`, hooks |
+| 1 | Brief analysis: requirements, gaps, conflicts, questions | `docs/assumptions.md` |
+| 2 | Domain and invariants (no technology) | notes feeding 4–6 |
+| 3 | Numbers: capacity, settlement throughput, storage, hot spots | `docs/operations.md` (capacity) |
+| 4 | Key decisions, one by one | `docs/decisions/` (5–8 ADRs) |
+| 5 | Architecture: context, containers, sequences, code organization | `docs/architecture.md` |
+| 6 | Data and events: schemas, consistency, catalog, versioning | `docs/data-and-events.md` |
+| 7 | Operations: SLOs, failure modes, 10x, rollout, cost | `docs/operations.md` |
+| 8 | Specs for an AI agent: tasks, acceptance criteria, guardrails; then decide on the code slice | `specs/` |
+| 9 | Code slice (decided after stage 8, once architecture and specs are done), built against the specs | `src/` |
+| 10 | Synthesis: README, AI notes, page-limit review, defense rehearsal | `README.md`, `ai/notes.md` |
 
 If coding reveals a gap in a spec: update the spec first, log it, then change the code.
 

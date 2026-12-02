@@ -47,7 +47,7 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 
 ## Business rules
 1. **Placement**: accepted only if the market is open (suspended always rejects), the stake is within
-   limits, the odds rule holds (payout may drop at most 3%; improvements accepted at the new odds)
+   limits, the odds rule holds (payout may drop at most the user's tolerance, 0–5%, default 0%; improvements accepted at the new odds)
    and the wallet balance covers the stake.
 2. **Idempotency**: same key and same payload returns the original outcome; same key and different
    payload is a conflict; a reconfirmation is a new request with a new key.

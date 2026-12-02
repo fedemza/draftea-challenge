@@ -102,7 +102,8 @@ check "AWS secret key"           -iE 'aws_secret_access_key[[:space:]]*[:=]'
 check "private key"              -E  '-----BEGIN[A-Z ]*PRIVATE KEY-----'
 check "GitHub token"             -E  'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}'
 check "Slack token"              -E  'xox[abprs]-[A-Za-z0-9-]{10,}'
-check "API key (sk-)"            -E  'sk-(ant-)?[A-Za-z0-9_-]{20,}'
+# Word boundary before sk-: slugs such as "msk-serverless-..." in AWS URLs are not keys.
+check "API key (sk-)"            -E  '(^|[^A-Za-z0-9])sk-(ant-)?[A-Za-z0-9_-]{20,}'
 check "share-link key or token"  -E  '[?&](sk|token|key|sig|signature)=[A-Za-z0-9_%-]{10,}'
 check "JWT"                      -E  'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.'
 check "hard-coded secret"        -iE "(password|passwd|secret|token|api[_-]?key)[\"']?[[:space:]]*[:=][[:space:]]*[\"'][^\"' ]{8,}[\"']"
