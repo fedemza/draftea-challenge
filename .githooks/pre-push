@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Re-checks every commit being pushed (content and commit messages).
+exec "$(git rev-parse --show-toplevel)/scripts/privacy-scan.sh" push

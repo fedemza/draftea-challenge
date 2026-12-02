@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Blocks commits that contain personal data, credentials or forbidden files.
+exec "$(git rev-parse --show-toplevel)/scripts/privacy-scan.sh" staged

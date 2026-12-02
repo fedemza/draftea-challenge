@@ -1,0 +1,28 @@
+# Original challenge brief: kept locally, never committed.
+brief/
+*.pdf
+
+# Local privacy denylist (contains the personal terms it protects).
+.privacy-denylist
+
+# Raw, unredacted AI transcript exports. Only redacted copies go in ai/transcripts/.
+ai/transcripts-raw/
+
+# Secrets and local config
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Go
+/bin/
+*.test
+*.out
+coverage.*
