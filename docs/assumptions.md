@@ -16,7 +16,7 @@ Gaps and conflicts found in the brief, what we assumed, and what we would ask Dr
 | # | Gap | Assumption | Ask Draftea |
 |---|---|---|---|
 | G1 | Bet types | **Single bets only.** Parlays and cash-out out of scope; model does not preclude them. | Roadmap for parlays/cash-out. |
-| G2 | Result message ordering | Provider sends a per-market monotonic version (or sequence). Without it, ordering cannot be resolved deterministically. | Exact result payload and versioning. |
+| G2 | Result delivery and ordering | Provider sends a per-market monotonic version and retries until we ack (we ack after enqueueing). A market closed without a result is detected and pulled or loaded manually. | Payload and versioning. Does it retry until acked? Is there a query API? How long after the event ends does a result arrive? |
 | G3 | Payout rounding | Amounts are integer minor units with currency; odds are exact decimals; payout = floor(stake × odds) to the minor unit. | Rounding rule required by regulation. |
 | G4 | Withdrawal lifecycle | Two-phase: reserve, then confirm or release on provider response or timeout. | Provider callbacks and failure modes. |
 | G5 | Deposit duplicates and reversals | Idempotent on provider transaction id. Chargebacks out of scope. | Do chargebacks exist? |
@@ -26,3 +26,4 @@ Gaps and conflicts found in the brief, what we assumed, and what we would ask Dr
 | G9 | Latency budget | 400 ms p99 covers our services, including odds validation; excludes client network. | Confirm. |
 | G11 | Past-posting (bet accepted after the event happened, before the feed reflects it) | Out of scope; market suspension is the only mitigation. | Is past-posting voided, and do results carry event timestamps? |
 | G10 | Brief truncated | "The live session" section is missing from the brief we received. | Send the full section. |
+| G12 | Public entry and authentication | Draftea already runs the public entry (TLS, WAF, rate limiting, user authentication). Our API sits behind an internal ALB (decision 5.2). Authorising access to each wallet is ours (`docs/architecture.md`). | Confirm, and what identity reaches us (token type, claims, lifetime). How do we learn of suspensions and self-exclusions (event, version, lag), and which operations does each status block? Our proposal: the status lives on the wallet and the placement transaction checks it. |

@@ -26,8 +26,8 @@ inputs · **[A]** our assumption (question for Draftea) · **[V]** a claim to ve
 | Balance reads | 4k/s | 80k/s | 240k/s | C |
 | Settlement for 95% of N bets in 60 s | 0.95·N/60: 7.9k/s for 500k, 15.8k/s for 1M, 31.7k/s for 2M | | | C |
 
-Balance reads cannot be served by the write primary at 240k/s; they need a cache or replicas,
-with read-your-writes for the user's own actions (C3). One placement ≈ 5–6 row writes plus a
+Balance reads at 240k/s need their own read capacity, with read-your-writes for the user's own
+actions (C3). Resolved in ADR 0006: strong reads on DynamoDB, sized and pre-warmed for 240k RRU/s. One placement ≈ 5–6 row writes plus a
 balance update and an outbox record in one atomic unit **[A]** (from the stage 2 model).
 
 ### Concurrency scenarios (how the system responds, not all sized for)
@@ -111,3 +111,9 @@ copies. Columnar compression in the archive would shrink it further **[V]**. Arc
 120k placements/s and 2.4M balance reads/s **[C]**. A single write primary and any shared-account
 hot row break first. A placement touches one user's wallet and no other user's data, so wallets
 can be partitioned by user id (stage 4).
+
+## Rollout (stage 7 draft)
+**Delivery** (decision 5.1). CI builds every binary reproducibly (`-trimpath -buildvcs=false` [V]) and deploys
+only units whose image digest changed. Mixed versions run at once, so items, messages and events stay
+compatible for one release: add fields first, remove later, deploy consumers before producers. All ECS
+units share one service template; alarms are grouped by symptom (placement, settlement, money movement).

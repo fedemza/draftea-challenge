@@ -1,6 +1,6 @@
 # 0003 Settlement execution
 
-Status: **Accepted** (2026-12-02)
+Status: **Accepted** (2026-12-02). Amended 2026-12-02 (stage 5): see the revision history.
 
 ## Context
 A result must settle 95% of a market's bets in 60 s and 100% in 5 min, even when many markets resolve
@@ -19,11 +19,12 @@ WRU cost is identical. A batch is cancelled entirely by one conflict with that u
 
 ## Decision
 - **SQS + ECS Fargate workers, one transaction per bet**, run in parallel to isolate failures.
-- **Durable fan-out.** The result arrives as an SQS message.
-  1. The coordinator marks the market (conditional on version) and creates per-bucket progress
-     items (`market#v#bucket`: cursor, state) in one transaction.
-  2. It enqueues one message per bucket page.
-  3. It deletes the trigger only after the fan-out.
+- **Durable fan-out.** The result arrives as an SQS message; the provider is acked only after it is enqueued.
+  1. The coordinator stores the result and marks the market (only if `applied_version < v`) and creates
+     per-bucket progress items (`market#v#bucket`: cursor, state) in one transaction. The same
+     version resumes from the progress items.
+  2. It enqueues one message per bucket; the worker processes it page by page, with a cursor checkpoint after each page.
+  3. It deletes the result message only after every bucket message is accepted.
   - A crash at any step replays it: duplicates cost reads, never money.
 - **Crash recovery.** The visibility timeout is 15 s with a heartbeat; a page resumes from its cursor.
   A watchdog runs every 30 s and re-enqueues stalled buckets. It also raises the alarm when

@@ -20,3 +20,6 @@ superseded and the reason is logged here.
 
 | Date | Record | Change | Reason |
 |---|---|---|---|
+| 2026-12-02 | 0001, 0002 | Amended: the late-bet consumer and the system-account projector read Kafka, not DynamoDB Streams. The decisions are unchanged. | With the publisher, three processes read Streams, and AWS recommends at most two per shard. The publisher stays the only Streams reader. The late-bet guarantee holds: the consumer gets the event after the commit and reads the market with a strongly consistent read; it only adds the publisher's lag. |
+| 2026-12-02 | 0003, 0006 | Amended: settlement messages are per bucket with a cursor checkpoint per page (0003); the wallet item also carries the user `status` and its version (0006). Decisions unchanged. | Clarified while drafting `docs/architecture.md`: "one message per bucket page" was ambiguous, and user status moved onto the wallet so placement checks it in its own transaction. |
+| 2026-12-02 | 0003 | Amended: the provider is acked only after the result is in SQS; the coordinator stores the result, and the same version resumes an unfinished fan-out. Decision unchanged. | A result stored before its trigger was sent could be lost if the provider never resent it (log #75, #80). |

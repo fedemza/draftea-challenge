@@ -1,6 +1,6 @@
 # 0002 Balance concurrency control and system accounts
 
-Status: **Accepted** (2026-12-02)
+Status: **Accepted** (2026-12-02). Amended 2026-12-02 (stage 5): see the revision history.
 
 ## Context
 Two bets for the same user can arrive at the same instant and together exceed the balance
@@ -21,7 +21,7 @@ those accounts hold a stored balance, against a 1,000 WCU per-partition limit (A
 
 **System accounts**
 - **1. No stored balance.** Each transaction's entries, which sum to zero, live in the user's ledger
-  item. System balances are an asynchronous projection built from the stream.
+  item. System balances are an asynchronous projection built from the money events on the bus (ADR 0004).
 - 2. N sharded sub-accounts (≥ 48 at the burst): synchronous balances, +2 WRU per transaction
   (≈ +$1.1k/month), still hot at 10×.
 - 3. Batched application by a single aggregator: option 1 plus one more process.

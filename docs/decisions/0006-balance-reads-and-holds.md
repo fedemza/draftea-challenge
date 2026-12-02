@@ -1,6 +1,6 @@
 # 0006 Balance reads and withdrawal holds
 
-Status: **Accepted** (2026-12-02)
+Status: **Accepted** (2026-12-02). Amended 2026-12-02 (stage 5): see the revision history.
 
 ## Context
 Users read their balance about 20 times per bet: 80k reads/s at peak and 240k/s in a burst (stage 3).
@@ -37,7 +37,7 @@ expiry minute inside the wallet.
   - **Audit:** individual holds are derivable from the ledger; the buckets are a projection.
   - **Size:** the bucket count is window ÷ granularity (11 for 10 min). Longer windows switch to coarser
     buckets (hourly for 24 h).
-- **Wallet item size rule**: balance, `seq`, hold buckets, currency, debt flag only; kept **under 1 KB**.
+- **Wallet item size rule**: balance, `seq`, hold buckets, currency, debt flag, and user `status` with its version (stage 5) only; kept **under 1 KB**.
 
 ## What we give up
 Double read cost. Holds of up to one extra minute. A wallet schema that cannot hold per-credit detail.

@@ -39,7 +39,7 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 ## State machines
 - **Bet**: `Open` → `Won` | `Lost` | `Void`. A correction moves a settled bet to another final state.
   Rejected placements never become bets.
-- **Market result**: a version greater than the applied one replaces it; equal is a duplicate
+- **Market result**: a version greater than the applied one replaces it; equal is a duplicate (it only resumes an unfinished settlement)
   (ignored); lower is stale (ignored and recorded).
 - **Withdrawal**: `Requested` → `Reserved` → `Sent` → `Confirmed` | `Failed`. A timeout moves it to
   `Unknown`, resolved only by reconciliation with the provider; funds are never released on timeout.
