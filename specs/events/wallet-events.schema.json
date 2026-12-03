@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "wallet-events.schema.json",
+  "title": "Topic wallet-events (key: wallet id)",
+  "allOf": [{ "$ref": "common.schema.json#/definitions/envelope" }],
+  "oneOf": [
+    {
+      "properties": {
+        "type": { "const": "WalletTransactionPosted" },
+        "aggregate_type": { "const": "wallet" },
+        "payload": { "$ref": "#/definitions/WalletTransactionPosted" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "WalletStatusChanged" },
+        "aggregate_type": { "const": "wallet_status" },
+        "payload": { "$ref": "#/definitions/WalletStatusChanged" }
+      }
+    }
+  ],
+  "definitions": {
+    "WalletTransactionPosted": {
+      "type": "object",
+      "required": ["reason", "txn"],
+      "properties": {
+        "reason": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "enum": ["BetPlaced", "BetWon", "BetVoided", "BetSettlementReversed", "DepositCredited",
+                       "WithdrawalReserved", "WithdrawalRefunded", "DebtWrittenOff"]
+            },
+            "bet_id": { "type": "string" },
+            "bet_version": { "$ref": "common.schema.json#/definitions/seq" },
+            "result_version": { "type": "integer" },
+            "withdrawal_id": { "type": "string" },
+            "provider_tx_id": { "type": "string" }
+          }
+        },
+        "txn": { "$ref": "common.schema.json#/definitions/txn" },
+        "debt": { "enum": ["started", "cleared"], "description": "Set when the balance crosses zero" }
+      }
+    },
+    "WalletStatusChanged": {
+      "type": "object",
+      "required": ["wallet_id", "status", "status_version"],
+      "properties": {
+        "wallet_id": { "type": "string" },
+        "status": { "enum": ["active", "suspended", "self_excluded"] },
+        "status_version": { "type": "integer", "description": "User service version; may skip numbers" }
+      }
+    }
+  }
+}

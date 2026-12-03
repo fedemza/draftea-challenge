@@ -20,8 +20,9 @@ those accounts hold a stored balance, against a 1,000 WCU per-partition limit (A
   (worst case ≈ one bet every 3 s per active user, stage 3).
 
 **System accounts**
-- **1. No stored balance.** Each transaction's entries, which sum to zero, live in the user's ledger
-  item. System balances are an asynchronous projection built from the money events on the bus (ADR 0004).
+- **1. No stored balance.** Each transaction's entries, which sum to zero, live in one ledger
+  item owned by the aggregate that causes it: the user's wallet when its balance moves, otherwise the bet
+  or withdrawal (stage 6). System balances are an asynchronous projection built from the money events on the bus (ADR 0008).
 - 2. N sharded sub-accounts (≥ 48 at the burst): synchronous balances, +2 WRU per transaction
   (≈ +$1.1k/month), still hot at 10×.
 - 3. Batched application by a single aggregator: option 1 plus one more process.

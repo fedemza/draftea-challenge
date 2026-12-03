@@ -1,22 +1,142 @@
 # Data and events
 
-Working draft. Filled in stage 6.
+Stores, keys, consistency, the proof of a balance (question 5) and the event contract (question 6).
+Choices are argued in ADRs 0001, 0002, 0006 and 0008. Tags: **[A]** assumption, **[C]** calculated,
+**[V]** to verify.
 
-## Archive integrity [A] (moved from capacity, stage 3)
-The ledger is append-only, so archiving copies immutable rows and never changes state:
-1. **Eligibility is by state, not age alone**: a bet is archived only when settled, its market is past
-   the provider's correction window, and it is older than 90 days. Unresolved withdrawals and
-   open bets never leave the hot store.
-2. **Late correction on an archived bet**: the correction reads the prior settlement from the
-   archive (slow path) and appends compensating entries in the hot store. Market records and
-   their applied result version always stay hot (small), so ordering and duplicates are still
-   decided there.
-3. **Deduplication keys stay hot** for as long as the source can resend: deposit provider ids
-   are kept for 5 years (small: < 50/s **[A]**); placement idempotency keys only for the client
-   retry window.
-4. **Copy, verify, then delete**: per wallet, archived entry count, sum and hash chain are
-   checked before hot rows are removed; a balance checkpoint records the archived sum, so
-   balance = checkpoint + hot entries, and the full history can be recomputed from the archive.
-5. **Open for stage 6**: keep, per archived bet, the last applied result version (or settlement
-   reference) in the hot store, so a late correction is still deduplicated and ordered without a
-   slow archive read on the decision path.
+## 1. Stores
+
+| Store | Holds | Why |
+|---|---|---|
+| DynamoDB, 4 tables | Source of truth | Transactions across tables, no hot key, on-demand bursts (ADR 0001) |
+| ElastiCache (Valkey) | Odds, market status, heartbeat | Sub-ms reads; never decides money (ADR 0005) |
+| SQS | Results intake, bucket pages | Durable intake, redelivery (ADR 0003) |
+| MSK Serverless | Events, 30 days | Order per key, replay (ADR 0008) |
+| S3, Object Lock (compliance) | Event history (raw gzip JSON), archive, exports, manifests | Evidence nobody can rewrite, root included |
+
+| Table | Items | Streams | TTL | PITR |
+|---|---|---|---|---|
+| `ledger` | wallets (mutable), ledger transactions (immutable), withdrawals | no | no | yes |
+| `betting` | bets, markets, settlement progress | no | progress | yes |
+| `events` | outbox events | **only reader: publisher** | set **after** publishing | yes |
+| `control` | idempotency, deposit ids, publisher cursors | no | per item | yes |
+
+## 2. Keys and access patterns
+
+| Item | PK · SK | Main attributes | Write rule |
+|---|---|---|---|
+| Wallet | `W#{user}#{cur}` · `STATE` | `balance`, `seq`, `holds`, `debt`, `status`, `status_version`, `status_seq` | `UpdateItem` on named attributes |
+| Ledger txn | `L#{owner}` · `TX#{seq}` | `txn_id`, type, currency, entries (sum 0), reason, `reverses_txn_id`, `balance_after` | `Put` if absent; never updated |
+| Withdrawal | `WD#{id}` · `STATE` | state, wallet, amount, `version` | if `version` unchanged |
+| Bet | `B#{market}#{bucket}` · `BET#{id}` | stake, odds, tolerance, state, `bet_version`, `settled_result_version` | settle if `settled_result_version < v` |
+| Market | `M#{market}` · `STATE` | status, buckets, `applied_result_version`, result, `seq` | if `applied_result_version < v` |
+| Progress | `P#{market}#{v}` · `BUCKET#{b}` | cursor, state | if cursor unchanged |
+| Event | `E#{type}#{id}` · `SEQ#{seq}` | envelope, payload, `expires_at` | with the fact; TTL by publisher |
+| Idempotency / deposit | `I#{user}#{key}` / `D#{provider_id}` | payload hash, outcome / `txn_id` | `Put` if absent |
+| Cursor | `C#{type}#{id}` · `CUR` | `last_seq` | if `last_seq` unchanged |
+
+`owner` is `W#…` when the user's balance moves, otherwise `B#{bet}` or `WD#{withdrawal}` (a lost bet, a
+confirmed withdrawal). IAM allows `UpdateItem`/`DeleteItem` only on mutable prefixes, never on `L#`.
+`bet_id` embeds market and bucket, so a bet is read by key; `GSI1 = U#{user}, placed_at` serves history
+only. A correction that moves the wallet twice writes **one** wallet update (net delta, `seq = n+2`) and two
+ledger items, since a transaction cannot touch one item twice.
+
+**Access patterns**, all strong reads unless noted: placement does one batch get (`I#…`, `W#…`) and one
+6-item transaction; balance is a get of `W#…` (flagged eventual fallback, ADR 0006); settlement queries
+`B#{market}#{b}` after the cursor; the late-bet check gets `M#…` once per market per consumer batch; the
+publisher queries `E#…` after `last_seq`; a wallet is explained by querying `L#W#…` by `seq`; history uses `GSI1` (eventual).
+
+## 3. Consistency model
+- **Money is decided only by conditional writes on the source**: wallet `seq`, `balance ≥ stake`,
+  `status = active`; bet and market result versions; "if absent" on every idempotency key. Never by a
+  cache, an index or an event.
+- **Strong reads** wherever a read feeds a decision. **Eventual**: history (GSI), fallback balance, odds
+  (freshness guard), system projections, events.
+- **Two versions**: the provider's (may skip numbers; conditions only) and each aggregate's contiguous `seq` (event order).
+
+## 4. Source of truth and proof of a balance (question 5)
+**Source of truth: the ledger transactions.** `wallet.balance` and holds are a projection written in the
+same transaction; system-account balances are an asynchronous projection of the events.
+1. **At write**: each transaction carries `seq` and `balance_after`; the `seq` condition keeps the chain linear.
+2. **Continuously** (`stream-jobs`): per owner, `seq` without gaps, entries sum to zero, previous
+   `balance_after` + delta = `balance_after`. Alarm within minutes.
+3. **Daily**: incremental export of `ledger` and `betting` to a locked bucket, checked with Athena.
+   - For every wallet changed that day, the last `balance_after` equals `wallet.balance` when their `seq` match.
+     Exports are not transactionally consistent (verified), so a torn pair is rechecked on the next run.
+   - The ledger matches the event history field by field: `txn_id`, owner, `seq`, type, currency, every
+     entry and `balance_after`.
+   - `stakes_in_play` equals the sum of open stakes; the sum of all accounts is zero per currency.
+   - **Deadlines**: a torn pair clears on the next run; anything open after 2 runs (48 h) becomes an incident
+     with an owner; an amount mismatch pages at once.
+4. **Immutability evidence**: exports, event history and archive live under S3 Object Lock (compliance,
+   5 years). A **manifest** per day lists every file's S3 version id and checksum, and is locked too.
+   A rewritten ledger item no longer matches two copies nobody can change. A per-owner hash chain is the
+   alternative if Draftea or its regulator require cryptographic proof (C4).
+5. **Rebuild**: a wallet is its last `balance_after`, provable as archive checkpoint + sum of hot entries;
+   holds are recomputed from credits in the window. A lost table is restored with PITR (35 days [V]).
+
+## 5. Events for other teams (question 6)
+**Schemas**: [`specs/events/`](../specs/events/), JSON Schema draft-07: `common.schema.json` (envelope,
+transaction block) and one file per topic with one definition per event type.
+
+**Guarantees.** At least once. Per aggregate, the first delivery of each `seq` arrives in order and
+without gaps; duplicates of a delivered `seq` can follow and are ignored with `last_seq`. Every topic is
+complete and ordered by its key on its own: a fact touching a wallet and a bet emits one event on each
+(ADR 0008). No order across keys or topics.
+
+**Envelope and transaction block**: `common.schema.json`. Events of a fact that posts a ledger transaction
+carry the **full block** (`txn_id`, owner, `seq`, currency, entries, `balance_after`), system-only ones included.
+**`event_id` identifies a delivery; `txn_id` a money movement**: a consumer of several topics counts money by `txn_id`.
+
+| Topic (key, partitions [A]) | Events |
+|---|---|
+| `wallet-events` (wallet, 48) | `WalletTransactionPosted` with `reason`: `BetPlaced`, `BetWon`, `BetVoided`, `BetSettlementReversed`, `DepositCredited`, `WithdrawalReserved`, `WithdrawalRefunded`, `DebtWrittenOff`; flag `debt: started / cleared`. `WalletStatusChanged` (own `status_seq`) |
+| `bet-events` (bet, 48) | `BetPlaced`, `BetWon`, `BetLost`, `BetVoided`, `BetSettlementReversed` |
+| `withdrawal-events` (withdrawal, 6) | `WithdrawalReserved`, `WithdrawalSent`, `WithdrawalConfirmed`, `WithdrawalFailed`, `WithdrawalUnknown` |
+| `market-events` (market, 12) | `MarketResultApplied` (provider version), `MarketResultStale`, `MarketSettlementCompleted` (counts, duration) |
+| `placement-events` (user, 6) | `PlacementRejected` (odds, funds, status, limits) |
+
+**Publisher down > 24 h** (Streams keeps 24 h): nothing expires unpublished. On restart a parallel Scan of
+`events` finds items without `expires_at` (≈ 420 GB, ≈ $13 [C, V]) and publishes them per aggregate from its
+cursor. **Last copy before S3**: an event stays 7 days in DynamoDB after publishing and 30 in Kafka; a daily
+check matches published events with S3 records per topic and hour, and a gap is replayed from Kafka.
+
+About 120 of the 2,400 partitions allowed; the S3 peak (≈ 44 MB/s) needs ≥ 9 [C]. Counts are set high from day one:
+changing them remaps keys and breaks order.
+
+**Schema evolution.**
+1. Schemas live in `specs/events/`; the Glue table for the derived Parquet is generated from it,
+   and CI fails if they differ. The evidence copy is the original JSON, so a schema slip cannot lose fields.
+2. Within a major version only optional fields are added. Nothing is removed, renamed, retyped or given a
+   new meaning. Consumers ignore unknown fields and tolerate new enum values.
+3. A breaking change is a new major on a new topic (`….v2`). The publisher renders both from the same
+   event item; v1 stops only when no consumer group has read it for N days [A] **and** every owner has
+   confirmed migration in the catalog. 30 days is the minimum, not the deadline.
+4. Consumers and the Glue table are updated before producers. Changes go in the catalog changelog;
+   consumer contract tests are defined in `specs/`.
+
+## 6. Retention and archive
+
+| Data | Hot (DynamoDB) | Archive (S3, Object Lock) |
+|---|---|---|
+| Ledger transactions, bets, withdrawals | until eligible (rule 1) | 5 years |
+| Wallets / markets | while the account exists / 5 years (small) | — |
+| Settlement progress | TTL 7 days after done | — |
+| Events | TTL 7 days, set **only after** publishing (≈ +1 WRU per event [V]) | raw JSON, 5 years |
+| Idempotency keys | 7 days; older or future-dated keys are rejected (G13) | — |
+| Deposit ids | 5 years (< 50/s [A]) | — |
+| Publisher cursors | while their aggregate is hot | with the aggregate |
+| Exports, manifests | — | 5 years |
+
+**Archive rules.**
+1. **Eligibility by state**: settled, market past the provider's correction window, older than 90 days.
+   Open bets and unresolved withdrawals never leave the hot store.
+2. **Copy, verify, then delete, idempotent at every step.** Per owner, a checkpoint item `K#{owner}` · `ARCHIVE`
+   holds `last_archived_seq`, archived count and sum, and the manifest's version id. One batch: (a) write
+   `seq` *a..b* to a deterministic S3 key; (b) verify count, sum and checksum; (c) advance the checkpoint
+   only if `last_archived_seq = a − 1`; (d) delete hot items with `seq ≤ b`. After a crash the job restarts
+   from the checkpoint; repeated steps are harmless. Balance = checkpoint sum + hot entries after it.
+3. **Late correction on an archived bet**: the market item stays hot, so `applied_result_version` still
+   decides order and duplicates. The market's bets and their cursors are **rehydrated** from the archive into
+   `betting` and settled by the normal flow. A slow, alerted path, outside the 60 s target.
+4. **No personal data** in the ledger or events: only pseudonymous ids (C4).

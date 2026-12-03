@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "market-events.schema.json",
+  "title": "Topic market-events (key: market id)",
+  "allOf": [
+    { "$ref": "common.schema.json#/definitions/envelope" },
+    { "properties": { "aggregate_type": { "const": "market" } } }
+  ],
+  "oneOf": [
+    { "properties": { "type": { "const": "MarketResultApplied" }, "payload": { "$ref": "#/definitions/MarketResultApplied" } } },
+    { "properties": { "type": { "const": "MarketResultStale" }, "payload": { "$ref": "#/definitions/MarketResultStale" } } },
+    { "properties": { "type": { "const": "MarketSettlementCompleted" }, "payload": { "$ref": "#/definitions/MarketSettlementCompleted" } } }
+  ],
+  "definitions": {
+    "MarketResultApplied": {
+      "type": "object",
+      "required": ["market_id", "result_version", "is_correction", "selections"],
+      "properties": {
+        "market_id": { "type": "string" },
+        "result_version": { "type": "integer", "description": "Provider version; may skip numbers" },
+        "is_correction": { "type": "boolean" },
+        "selections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["selection_id", "outcome"],
+            "properties": { "selection_id": { "type": "string" }, "outcome": { "enum": ["won", "lost", "void"] } }
+          }
+        }
+      }
+    },
+    "MarketResultStale": {
+      "type": "object",
+      "required": ["market_id", "received_version", "applied_result_version"],
+      "properties": {
+        "market_id": { "type": "string" },
+        "received_version": { "type": "integer" },
+        "applied_result_version": { "type": "integer" }
+      }
+    },
+    "MarketSettlementCompleted": {
+      "type": "object",
+      "description": "Emitted when every bucket is done; feeds the settlement SLO (95% in 60 s, all in 5 min).",
+      "required": ["market_id", "result_version", "bets_settled", "result_received_at", "p95_settled_at", "completed_at"],
+      "properties": {
+        "market_id": { "type": "string" },
+        "result_version": { "type": "integer" },
+        "bets_settled": { "type": "integer", "minimum": 0 },
+        "result_received_at": { "type": "string", "format": "date-time" },
+        "p95_settled_at": { "type": "string", "format": "date-time" },
+        "completed_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

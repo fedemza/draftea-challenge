@@ -1,11 +1,11 @@
 # 0004 Event bus and ordered publishing
 
-Status: **Accepted** (2026-12-02)
+Status: **Superseded by [0008](0008-event-publishing-revised.md)** (2026-12-02)
 
 ## Context
 Notifications, bonuses, risk, analytics and regulatory reporting consume our events (brief question 6).
 They need order per aggregate, at-least-once delivery, and the ability to reprocess. Volume: ~400
-events/s on average (~1 TB/month), ~44k/s (~44 MB/s) at S3. Events are items written in the same
+events/s on average (≈ 1 TB/month), ≈ 44k/s (≈ 44 MB/s) at S3. Events are items written in the same
 transaction as the state change (ADR 0001). DynamoDB Streams orders records only per item, and every
 event is its own item, so Streams alone gives no order per aggregate.
 

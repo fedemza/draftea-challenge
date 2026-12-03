@@ -28,7 +28,7 @@ this access pattern, and either a third-party vendor or partial compatibility.
   written in one `TransactWriteItems`. Streams publishes them; event items live 7 days (TTL) for replay;
   longer windows come from PITR incremental export.
 - Late bets: settlement marks the market with a strongly consistent write before sweeping buckets; a
-  consumer of `BetPlaced` events on the bus (ADR 0004) settles any bet whose market already has a result. Settlement is a
+  consumer of `BetPlaced` events on the bus (ADR 0008) settles any bet whose market already has a result. Settlement is a
   conditional update, idempotent per (bet, result version).
 
 ## What we give up

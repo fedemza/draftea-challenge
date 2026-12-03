@@ -9,10 +9,11 @@ What would make us change our mind. Status: `Proposed` → `Accepted` → (`Supe
 | [0001](0001-transactional-store.md) | Transactional store: DynamoDB | Accepted |
 | [0002](0002-balance-concurrency-and-system-accounts.md) | Optimistic wallet updates; no stored balance on system accounts | Accepted |
 | [0003](0003-settlement-execution.md) | Settlement: SQS + ECS workers, durable fan-out, placement safety valve | Accepted |
-| [0004](0004-event-bus-and-publishing.md) | Event bus: MSK Serverless, resequencing publisher, S3 history | Accepted |
+| [0004](0004-event-bus-and-publishing.md) | Event bus: MSK Serverless, resequencing publisher, S3 history | Superseded by 0008 |
 | [0005](0005-odds-and-market-state-for-placement.md) | Odds: ingest service, shared Redis, freshness guard, bounded fallback | Accepted |
 | [0006](0006-balance-reads-and-holds.md) | Strong balance reads with flagged eventual fallback; per-minute hold buckets | Accepted |
 | [0007](0007-region.md) | Region: Mexico Central (mx-central-1), single region, multi-AZ | Accepted |
+| [0008](0008-event-publishing-revised.md) | Event publishing revised: one event per affected aggregate, raw JSON evidence | Accepted |
 
 ## Revision history
 Records are never rewritten silently. When a decision is reopened, the old record is marked
@@ -23,3 +24,5 @@ superseded and the reason is logged here.
 | 2026-12-02 | 0001, 0002 | Amended: the late-bet consumer and the system-account projector read Kafka, not DynamoDB Streams. The decisions are unchanged. | With the publisher, three processes read Streams, and AWS recommends at most two per shard. The publisher stays the only Streams reader. The late-bet guarantee holds: the consumer gets the event after the commit and reads the market with a strongly consistent read; it only adds the publisher's lag. |
 | 2026-12-02 | 0003, 0006 | Amended: settlement messages are per bucket with a cursor checkpoint per page (0003); the wallet item also carries the user `status` and its version (0006). Decisions unchanged. | Clarified while drafting `docs/architecture.md`: "one message per bucket page" was ambiguous, and user status moved onto the wallet so placement checks it in its own transaction. |
 | 2026-12-02 | 0003 | Amended: the provider is acked only after the result is in SQS; the coordinator stores the result, and the same version resumes an unfinished fan-out. Decision unchanged. | A result stored before its trigger was sent could be lost if the provider never resent it (log #75, #80). |
+| 2026-12-02 | 0002 | Amended: a ledger transaction lives under the aggregate that causes it (the user's wallet when its balance moves, otherwise the bet or withdrawal), not always under the user's wallet. Decision unchanged. | A lost bet or a confirmed withdrawal does not move the user's balance; writing it under the wallet would add a wallet write and conflicts with placements to half of all settlements (stage 6, decision 6.2). |
+| 2026-12-02 | 0004 → 0008 | Superseded: one event per affected aggregate instead of one per fact; S3 history as raw gzip JSON under Object Lock instead of Parquet. | A bet's lifecycle was split across two topics, pushing cross-topic reordering onto consumers; Firehose silently drops fields missing from the Glue table, which would corrupt the evidence copy (log #88–91). |

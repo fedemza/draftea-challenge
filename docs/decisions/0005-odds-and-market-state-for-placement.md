@@ -6,7 +6,7 @@ Status: **Accepted** (2026-12-02)
 Placement validates up to 12k bets/s against current odds and market status inside a 400 ms p99. A
 suspended market always rejects. The odds tolerance is per user, 0–5%, default 0% (C2, to validate with
 business). We do not know whether the odds service pushes a feed or only answers requests **[A]**;
-we assume ~5k odds updates/s across ~1,000 live markets **[A]**.
+we assume ≈ 5k odds updates/s across ≈ 1,000 live markets **[A]**.
 
 ## Options considered (ElastiCache prices checked 2026-12-02, us-east-1)
 | | Synchronous call per bet | Local cache per task via compacted Kafka topic | **Shared Redis (ElastiCache Valkey)** |

@@ -124,11 +124,11 @@ sequenceDiagram
   I->>Q: validate and enqueue the result (M, v)
   I-->>P: ack only after SQS accepted it
   Q->>K: result (M, v)
-  alt v > applied_version
-    K->>D: one transaction: store result, applied_version = v, a progress item per bucket
-  else v = applied_version (replay, crash or duplicate)
+  alt v > applied_result_version
+    K->>D: one transaction: store result, applied_result_version = v, a progress item per bucket
+  else v = applied_result_version (replay, crash or duplicate)
     K->>D: read the progress items: resume, no new effect
-  else v < applied_version
+  else v < applied_result_version
     K->>K: record as stale
   end
   K->>Q: one message per bucket not done (batches, failed entries retried)
@@ -136,15 +136,16 @@ sequenceDiagram
   par every bucket, across workers
     Q->>W: bucket (M, v, b)
     loop pages of 100 bets after the bucket's cursor (strong query)
-      W->>D: one transaction per bet, bets of a page in parallel: if bet.settled_version < v<br/>+ wallet credit and hold for won or void + ledger + event
+      W->>D: one transaction per bet, bets of a page in parallel: if bet.settled_result_version < v<br/>+ wallet credit and hold for won or void + ledger + event
       W->>D: advance the cursor if unchanged
     end
     W->>Q: delete the message
   end
 ```
 
-- **Versions only move forward.** The market takes v only if `applied_version < v`, and each bet only
-  if `settled_version < v`, so a stale worker still holding v1 cannot undo a v2 correction. A worker
+- **Versions only move forward.** The market takes v only if `applied_result_version < v`, and each bet only
+  if `settled_result_version < v`, so a stale worker still holding v1 cannot undo a v2 correction. These are the provider's versions, which
+  may skip numbers; events use each aggregate's own contiguous `seq`. A worker
   also drops its message when the market has moved past its v, to avoid paying and then reversing.
 - **No lost result.** The provider is acked only once the result is in SQS. The coordinator deletes that
   message only after every bucket message is accepted; if it dies halfway, the message reappears and the
@@ -155,8 +156,8 @@ sequenceDiagram
   **Out of order**: a lower version is recorded and ignored.
   **Correction**: a higher version re-runs the same flow; each bet settled at an older version gets a
   full reversal plus the new outcome, with holds and debt as in C1 (rules in `data-and-events.md`).
-- **Late bets**: `applied_version` is written before any query; `stream-jobs` re-reads the market for
-  every `BetPlaced` (strong read) and enqueues the bet if a result exists.
+- **Late bets**: `applied_result_version` is written before any query; `stream-jobs` reads each market once
+  per batch of `BetPlaced` (strong read, after those bets committed) and enqueues them if a result exists.
 - **Duration**: 95% of 500k in 60 s needs ≥ 7.9k bets/s [C]; tables are pre-warmed for ≈ 44k/s, workers
   sized on measured rate [V]. The 6.7k/s floor bounds even 2M bets to 5 minutes (ADR 0003).
 
@@ -177,7 +178,7 @@ sequenceDiagram
   Note over Q: heartbeat stops, the message is visible again after at most 15 s
   Q->>B: same bucket message
   B->>D: read cursor: still at the start of the page
-  B->>D: settle a paid bet: condition settled_version < v fails
+  B->>D: settle a paid bet: condition settled_result_version < v fails
   Note over B,D: whole transaction cancelled: no credit, no ledger entry, no event
   B->>D: the other 36 paid bets the same, the 63 unpaid ones commit
   B->>D: advance cursor, condition: cursor unchanged
@@ -186,7 +187,7 @@ sequenceDiagram
 ```
 
 - **Why nothing is paid twice**: the credit, the ledger entry, the event and the bet's
-  `settled_version = v` mark are one transaction. Either all exist or none does, and the mark is the condition for the credit.
+  `settled_result_version = v` mark are one transaction. Either all exist or none does, and the mark is the condition for the credit.
   The cursor and the SQS delete are only optimisations: losing them costs re-reads, never money.
 - **Unknown outcome** (commit timeout): retried with the same `ClientRequestToken` (idempotent for 10 min
   [V]); the bet condition holds anyway. A **zombie worker** is stopped by the same conditions and the cursor's.
@@ -218,7 +219,7 @@ a guardrail for the AI agent too (`specs/`). One repository and one layout suit 
 | Patterns used | Where |
 |---|---|
 | Double-entry ledger, state machines, optimistic `seq` | `domain`, ADR 0002 |
-| Outbox, resequencer, idempotent consumer and keys | ADR 0001, 0004, §3 |
+| Outbox, resequencer, idempotent consumer and keys | ADR 0001, 0008, §3 |
 | Competing consumers, durable fan-out, checkpoints | ADR 0003, §4–5 |
 | Anti-corruption layer | every external input |
 | Circuit breaker, rate limiter, single-flight, bulkhead, shedding | ADR 0005, 0003 |
