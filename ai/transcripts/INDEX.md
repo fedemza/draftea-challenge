@@ -22,12 +22,15 @@ Every Claude Code session used on this project, including retries and dead ends,
 The branches share their first turns with the main line because they were rewound from it.
 
 ## External audits
-| # | Tool | Commit | Transcript |
+The human requested each audit and pasted its report into the main session `8d05f245`, where the AI checked
+it finding by finding. The two Claude audits also ran in this project, so their sessions are here as well.
+
+| # | Tool | Commit | Session that produced it |
 |---|---|---|---|
 | 1 | Claude Code | `d0f9837` | `8843917e` (+3 subagents), first prompt, 12-03 02:48 |
-| 2 | Codex | `d0f9837` | Not a Claude Code session; **missing**, to be exported by the human |
+| 2 | Codex | `d0f9837` | Outside this project; report pasted into `8d05f245` |
 | 3 | Codex | `211dbdd` | Same |
 | 4 | Claude Code | `54757e5` | `8843917e`, second prompt ("redo the audit, specs included"), 12-03 10:30 |
-| 5 | Codex | stage 8 working tree | Same |
+| 5 | Codex | stage 8 working tree | Outside this project; report pasted into `8d05f245` |
 
 Findings and how each was resolved: [`../audits.md`](../audits.md).

@@ -1,7 +1,8 @@
 # Brief compliance checklist
 
 Each requirement of the brief, where it is answered, and its status. **Done**: answered and checked against
-the numbers. **Conditional**: answered, but depends on a measurement not yet made. **Open**: needs the human.
+the numbers. **Conditional**: answered, but depends on a measurement not yet made (T02b, T12). Questions for
+Draftea are in `docs/assumptions.md`.
 
 ## The nine questions
 | # | Question | Where | Status |
@@ -42,7 +43,7 @@ the numbers. **Conditional**: answered, but depends on a measurement not yet mad
 | `docs/operations.md` | 3 pages | Within limit |
 | `docs/decisions/` | 5–8 records, 1 page each | 8 records, each within limit |
 | `specs/` | none | Done: guardrails, tasks T00–T13 and T02b, contracts, event schemas |
-| `ai/transcripts/` | none | Claude Code sessions exported and redacted ([`INDEX.md`](../ai/transcripts/INDEX.md)); **Open**: the three Codex audit sessions (2, 3, 5), which the human must export |
+| `ai/transcripts/` | none | Done: every Claude Code session, retries and dead ends included, redacted ([`INDEX.md`](../ai/transcripts/INDEX.md)); the audit reports are pasted in the main session |
 | `src/` (optional) | thinnest slice, risk named | Done: money boundary on DynamoDB Local; the real-DynamoDB spike is prepared, not run |
 
 Redaction replaces personal terms with `[REDACTED]` and removes no turn, so the transcripts are complete but

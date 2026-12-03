@@ -93,7 +93,7 @@ decision conditioned on validation rather than change it on a reading of the doc
 | Bucket formula ignored the check | Claude | 4 WRU per placement in the bucket partition: 128 buckets for 500k |
 | S3 confirmer updates re-trigger the publisher | Claude | Event source filter `INSERT` (T08 AC6) |
 | Pages fit only with the repo's CSS | Claude | `page_check.py` now uses GitHub's table style; documents trimmed |
-| Codex transcripts missing | Claude | Listed in `ai/transcripts/INDEX.md` as missing (audits 2, 3, 5); the human must export them |
+| Codex transcripts missing | Claude | Codex ran outside this project; the human pasted each report into the main session, so they are in its transcript (`ai/transcripts/INDEX.md`) |
 | Autonomous phases need human-review evidence | Claude | `ai/notes.md` states what the human reviewed and how |
 | [V] items lost when ADRs were condensed | Claude | Verification register in `specs/testing.md` |
 | No interface contracts; components without a task; dependency list; AWS credentials; config scattered; availability in a 60 s test | Claude | `specs/contracts/` (OpenAPI, SQS messages, items, Redis, defaults); market creation (T06), shedding valve (T03), withdrawal request (T09), manual adjustment (T11), SLO dashboards (T13); pre-approved dependencies and rule 17; error rate per scenario (T12) |

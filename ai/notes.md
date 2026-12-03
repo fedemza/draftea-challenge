@@ -1,7 +1,7 @@
 # AI collaboration notes
 
 Claude Code drafted options, numbers and documents; the human took each design decision through stage 7.
-Trail: [`log.md`](log.md) (126 entries, cited below); five external audits in [`audits.md`](audits.md).
+Trail: [`log.md`](log.md) (127 entries, cited below); five external audits in [`audits.md`](audits.md).
 
 **Where the AI was wrong**
 - Concurrency and failures: a read-free update cannot assign the wallet `seq` (#42); three Streams readers
