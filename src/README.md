@@ -24,10 +24,20 @@ Requirements: Go 1.24+, Docker. Nothing else; no AWS account.
 | `TestWorkerCrashMidPageNoDoublePay` | Q3, T07 AC1 | Crash after 37 of 100 payments, before the cursor: the replay pays the other 63, none twice |
 | `TestCoordinatorCrashBeforeAllBucketsClosed` | T06 AC1, T07 AC5 | Crash after closing 3 of 8 buckets: no sweep before the barrier; the replay closes the rest |
 | `TestBlockedStatusIsCheckedInsideTheTransaction` | T03 AC6 | A status change after the read is enforced at commit; money untouched by the status write |
+| `TestConcurrentWorkersOnOneBucketPayOnce` | Q3, T07 | Four workers sweep one bucket at once (redelivery, lost lease): each bet paid once |
+| `TestSweepCoversEveryPage` | T07 | Buckets of 2.5 and exactly 2 pages are swept to the end; the end is "no more items", not a short page |
+| `TestSameKeyFromTwoUsersPlacesTwoBets` | Q2 | Keys are scoped by user: the same key from two users places two bets |
+| `TestOutcomeIsNeverOverwritten` | Q2 | A second outcome for a key (a racing rejection) cannot overwrite the first |
+| `TestStatusBeforeFirstDeposit` | Wallet | A status change before any money movement does not block the first deposit |
 
 After each money test an invariant checker scans the ledger: every transaction sums to zero, each wallet's
 `seq` is contiguous, its balance equals its entries and its last `balance_after`, and every bet of a swept
-market is settled once at the version. Removing the bucket check makes `TestPlacementRacesBucketClose` fail.
+market is settled once at the version.
+
+**The tests can fail.** Each guarantee was removed in turn and a test failed: the wallet's `seq` condition,
+the status condition, the bucket check, the close barrier, the idempotency "if absent", the deposit id "if
+absent", and the cursor rule. Removing the bet's `settled_result_version` condition alone is still caught by
+the bet event's unique key (two independent guards); removing both fails `TestConcurrentWorkersOnOneBucketPayOnce`.
 
 ## What it does **not** prove
 DynamoDB Local does not model transaction conflicts, throttling, partition limits or latency. Passing here is

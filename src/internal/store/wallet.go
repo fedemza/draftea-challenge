@@ -34,10 +34,12 @@ func walletFrom(user, cur string, item map[string]types.AttributeValue) domain.W
 
 // SetStatus changes only the status attributes (field-level write, never touches balance or seq).
 func (s *Store) SetStatus(ctx context.Context, user, cur, status string) error {
-	_, err := s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{TableName: aws.String(s.Ledger), Key: key(walletPK(user, cur), "STATE"),
-		UpdateExpression:         aws.String("SET #st = :st"),
-		ExpressionAttributeNames: map[string]string{"#st": "status"}, ExpressionAttributeValues: map[string]types.AttributeValue{":st": str(status)}})
-	return err
+	return retryTxnConflict(ctx, func() error {
+		_, err := s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{TableName: aws.String(s.Ledger), Key: key(walletPK(user, cur), "STATE"),
+			UpdateExpression:         aws.String("SET #st = :st"),
+			ExpressionAttributeNames: map[string]string{"#st": "status"}, ExpressionAttributeValues: map[string]types.AttributeValue{":st": str(status)}})
+		return err
+	})
 }
 
 // walletUpdate is the conditional wallet write shared by every money transaction.
@@ -45,8 +47,8 @@ func (s *Store) walletUpdate(before, after domain.Wallet, debit int64) types.Tra
 	cond := "#seq = :seq"
 	vals := map[string]types.AttributeValue{":seq": num(before.Seq), ":nb": num(after.Balance), ":ns": num(after.Seq),
 		":cur": str(after.Currency), ":active": str("active")}
-	if before.Seq == 0 {
-		cond = "attribute_not_exists(pk) OR #seq = :seq"
+	if before.Seq == 0 { // no wallet yet, or one created by a status write (no seq)
+		cond = "attribute_not_exists(#seq) OR #seq = :seq"
 	}
 	if debit > 0 {
 		cond = "#seq = :seq AND balance >= :debit AND #st = :active"

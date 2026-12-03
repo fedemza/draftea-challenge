@@ -23,8 +23,9 @@ func betFrom(it map[string]types.AttributeValue) domain.Bet {
 		SettledResultVersion: getN(it, "settled_result_version"), Payout: getN(it, "payout")}
 }
 
-// Page is one strongly consistent page of a bucket's bets, starting after the cursor.
-func (s *Store) Page(ctx context.Context, market string, bucket int, cursor string, limit int32) ([]domain.Bet, string, error) {
+// Page is one strongly consistent page of a bucket's bets, starting after the cursor. more is false only when
+// DynamoDB reports no further items: a short page is not the end, since a query also stops at 1 MB.
+func (s *Store) Page(ctx context.Context, market string, bucket int, cursor string, limit int32) (bets []domain.Bet, last string, more bool, err error) {
 	in := &dynamodb.QueryInput{TableName: aws.String(s.Betting), ConsistentRead: aws.Bool(true), Limit: aws.Int32(limit),
 		KeyConditionExpression:    aws.String("pk = :pk AND begins_with(sk, :bet)"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str(bucketPK(market, bucket)), ":bet": str("BET#")}}
@@ -33,15 +34,14 @@ func (s *Store) Page(ctx context.Context, market string, bucket int, cursor stri
 	}
 	out, err := s.db.Query(ctx, in)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	bets := make([]domain.Bet, 0, len(out.Items))
-	last := ""
+	bets = make([]domain.Bet, 0, len(out.Items))
 	for _, it := range out.Items {
 		bets = append(bets, betFrom(it))
 		last = getS(it, "sk")
 	}
-	return bets, last, nil
+	return bets, last, out.LastEvaluatedKey != nil, nil
 }
 
 // Cursor reads a bucket's progress (last settled sort key and whether the bucket is done).
@@ -95,7 +95,7 @@ func (s *Store) SettleBet(ctx context.Context, before *domain.Wallet, d domain.S
 	switch {
 	case err == nil:
 		return nil
-	case codes == nil:
+	case len(codes) != len(items):
 		return err
 	case codes[0] == "ConditionalCheckFailed":
 		return ErrAlreadyApplied // settled at v or later by someone else: no money moved

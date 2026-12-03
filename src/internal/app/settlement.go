@@ -73,7 +73,7 @@ func (w *Worker) Sweep(ctx context.Context, market string, v int64, bucket int, 
 		return err
 	}
 	for {
-		bets, last, err := w.Store.Page(ctx, market, bucket, cursor, w.PageSize)
+		bets, last, more, err := w.Store.Page(ctx, market, bucket, cursor, w.PageSize)
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func (w *Worker) Sweep(ctx context.Context, market string, v int64, bucket int, 
 		if err := w.Fault.at("after_page_before_cursor"); err != nil {
 			return err
 		}
-		end := len(bets) < int(w.PageSize)
+		end := !more
 		next := last
 		if next == "" {
 			next = cursor

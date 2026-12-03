@@ -14,7 +14,7 @@ func (s *Store) CreateMarket(ctx context.Context, market string, buckets int) er
 	items := []map[string]types.AttributeValue{{"pk": str(marketPK(market)), "sk": str("STATE"), "buckets": num(int64(buckets)),
 		"applied_result_version": num(0), "closed_v": num(0)}}
 	for b := 0; b < buckets; b++ {
-		items = append(items, map[string]types.AttributeValue{"pk": str(bucketPK(market, b)), "sk": str("STATE"), "state": str("open"), "closed_v": num(0)})
+		items = append(items, map[string]types.AttributeValue{"pk": str(bucketPK(market, b)), "sk": str("STATE"), "state": str("open")})
 	}
 	for _, it := range items {
 		_, err := s.db.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(s.Betting), Item: it, ConditionExpression: aws.String("attribute_not_exists(pk)")})
@@ -65,13 +65,16 @@ func (s *Store) ApplyResultVersion(ctx context.Context, market string, v int64) 
 	}
 }
 
-// CloseBucket closes one bucket for version v. Idempotent: closing a closed bucket is a no-op.
+// CloseBucket closes one bucket and records the first version that closed it. Idempotent.
 func (s *Store) CloseBucket(ctx context.Context, market string, bucket int, v int64) error {
-	_, err := s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{TableName: aws.String(s.Betting), Key: key(bucketPK(market, bucket), "STATE"),
-		UpdateExpression:          aws.String("SET #state = :closed, closed_v = if_not_exists(closed_v, :v)"),
-		ConditionExpression:       aws.String("attribute_exists(pk)"),
-		ExpressionAttributeNames:  map[string]string{"#state": "state"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{":closed": str("closed"), ":v": num(v)}})
+	err := retryTxnConflict(ctx, func() error {
+		_, err := s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{TableName: aws.String(s.Betting), Key: key(bucketPK(market, bucket), "STATE"),
+			UpdateExpression:          aws.String("SET #state = :closed, closed_v = if_not_exists(closed_v, :v)"),
+			ConditionExpression:       aws.String("attribute_exists(pk)"),
+			ExpressionAttributeNames:  map[string]string{"#state": "state"},
+			ExpressionAttributeValues: map[string]types.AttributeValue{":closed": str("closed"), ":v": num(v)}})
+		return err
+	})
 	if isConditionFailed(err) {
 		return fmt.Errorf("bucket %d of %s: %w", bucket, market, ErrNotFound)
 	}

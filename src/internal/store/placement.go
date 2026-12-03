@@ -99,7 +99,7 @@ func placementError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case codes == nil:
+	case len(codes) < 7:
 		return err
 	case codes[4] == "ConditionalCheckFailed":
 		return ErrKeyExists

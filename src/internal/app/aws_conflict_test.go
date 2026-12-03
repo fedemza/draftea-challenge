@@ -60,7 +60,9 @@ func phase(t *testing.T, s *store.Store, buckets, perBucket, seconds int, closeM
 			defer wg.Done()
 			time.Sleep(time.Duration(seconds) * time.Second / 2)
 			closeStart = time.Now()
-			_ = (&Coordinator{Store: s}).Apply(ctx, "spike", 1)
+			if err := (&Coordinator{Store: s}).Apply(ctx, "spike", 1); err != nil {
+				t.Errorf("closing the buckets under load failed: %v", err)
+			}
 			closeEnd = time.Now()
 		}()
 	}
@@ -69,7 +71,9 @@ func phase(t *testing.T, s *store.Store, buckets, perBucket, seconds int, closeM
 		wg.Add(1)
 		go func(b int) {
 			defer wg.Done()
-			for tick := time.NewTicker(interval); time.Now().Before(deadline); <-tick.C {
+			tick := time.NewTicker(interval)
+			defer tick.Stop()
+			for ; time.Now().Before(deadline); <-tick.C {
 				i := n.Add(1)
 				wg.Add(1)
 				go func() {

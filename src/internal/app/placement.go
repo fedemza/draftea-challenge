@@ -52,8 +52,9 @@ func bucketOf(key string, n int) int {
 // contention, which is retryable and not stored.
 func (p *Placement) Place(ctx context.Context, user, idemKey string, r BetRequest) (Result, error) {
 	hash := requestHash(user, r)
-	bucket := bucketOf(idemKey, p.Buckets(r.MarketID))
-	req := domain.PlaceRequest{BetID: fmt.Sprintf("%s-%d-%s", r.MarketID, bucket, idemKey), UserID: user, MarketID: r.MarketID,
+	id := sha256.Sum256([]byte(user + "|" + idemKey)) // keys are scoped by user: two users may send the same key
+	bucket := bucketOf(string(id[:]), p.Buckets(r.MarketID))
+	req := domain.PlaceRequest{BetID: fmt.Sprintf("%s-%d-%s", r.MarketID, bucket, hex.EncodeToString(id[:12])), UserID: user, MarketID: r.MarketID,
 		SelectionID: r.SelectionID, Currency: r.Currency, Bucket: bucket, Stake: r.Stake, Odds: r.Odds}
 	for attempt := 0; attempt < p.MaxAttempts; attempt++ {
 		prior, wallet, err := p.Store.ReadForPlacement(ctx, user, r.Currency, idemKey)

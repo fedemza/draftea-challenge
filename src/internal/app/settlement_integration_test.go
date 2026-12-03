@@ -41,11 +41,12 @@ func TestPlacementRacesBucketClose(t *testing.T) {
 		fund(t, s, fmt.Sprintf("u%02d", u), 1_000_000)
 	}
 	var accepted, closed atomic.Int64
+	var placed atomic.Bool // set when every placement returned: the coordinator must not wait forever
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { // the coordinator closes the market midway, while bets keep arriving
 		defer wg.Done()
-		for accepted.Load() < 60 {
+		for accepted.Load() < 60 && !placed.Load() {
 			time.Sleep(time.Millisecond)
 		}
 		if err := (&Coordinator{Store: s}).Apply(ctx, "m1", 1); err != nil {
@@ -63,6 +64,7 @@ func TestPlacementRacesBucketClose(t *testing.T) {
 			closed.Add(1)
 		}
 	})
+	placed.Store(true)
 	wg.Wait()
 	n, _ := s.CountBets(ctx, "m1")
 	if int64(n) != accepted.Load() {
@@ -186,5 +188,72 @@ func TestBlockedStatusIsCheckedInsideTheTransaction(t *testing.T) {
 	}
 	if w, _ := s.GetWallet(ctx, "u1", "MXN"); w.Balance != 10_000 || w.Seq != 1 {
 		t.Fatalf("status write changed money: %+v", w)
+	}
+}
+
+// A bucket larger than a page is swept page by page to its end, including when its size is an exact multiple
+// of the page: the end is DynamoDB reporting no more items, not a short page.
+func TestSweepCoversEveryPage(t *testing.T) {
+	for _, n := range []int{250, 200} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			ctx := context.Background()
+			s := newStore(t)
+			p := placement(s, 1)
+			_ = s.CreateMarket(ctx, "m1", 1)
+			for i := 0; i < n; i++ {
+				u := fmt.Sprintf("u%03d", i)
+				fund(t, s, u, 1_000)
+				if r, err := p.Place(ctx, u, "k"+u, bet); err != nil || r.Status != 201 {
+					t.Fatalf("seed bet %d: %+v %v", i, r, err)
+				}
+			}
+			if err := (&Coordinator{Store: s}).Apply(ctx, "m1", 1); err != nil {
+				t.Fatal(err)
+			}
+			if err := (&Worker{Store: s, PageSize: 100}).Sweep(ctx, "m1", 1, 0, map[string]domain.Outcome{"home": domain.Lost}); err != nil {
+				t.Fatal(err)
+			}
+			if _, done, _ := s.Cursor(ctx, "m1", 1, 0); !done {
+				t.Fatal("bucket not marked done")
+			}
+			if err := s.CheckInvariants(ctx, "m1", 1); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A redelivered message, or a worker that lost its lease, sweeps the same bucket concurrently with another:
+// each bet is still paid exactly once. Losing the cursor race is expected and harmless.
+func TestConcurrentWorkersOnOneBucketPayOnce(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	p := placement(s, 1)
+	_ = s.CreateMarket(ctx, "m1", 1)
+	const bets = 60
+	for i := 0; i < bets; i++ {
+		u := fmt.Sprintf("u%03d", i)
+		fund(t, s, u, 1_000)
+		if r, err := p.Place(ctx, u, "k"+u, bet); err != nil || r.Status != 201 {
+			t.Fatalf("seed bet %d: %+v %v", i, r, err)
+		}
+	}
+	if err := (&Coordinator{Store: s}).Apply(ctx, "m1", 1); err != nil {
+		t.Fatal(err)
+	}
+	race(4, func(int) {
+		err := (&Worker{Store: s, PageSize: 20}).Sweep(ctx, "m1", 1, 0, map[string]domain.Outcome{"home": domain.Won})
+		if err != nil && !errors.Is(err, store.ErrConflict) && !errors.Is(err, ErrContention) {
+			t.Errorf("sweep: %v", err)
+		}
+	})
+	sweepAll(t, &Worker{Store: s, PageSize: 20}, "m1", 1, 1, map[string]domain.Outcome{"home": domain.Won})
+	for i := 0; i < bets; i++ {
+		if w, _ := s.GetWallet(ctx, fmt.Sprintf("u%03d", i), "MXN"); w.Balance != 2_500 {
+			t.Fatalf("u%03d balance %d; want 2500 (paid exactly once)", i, w.Balance)
+		}
+	}
+	if err := s.CheckInvariants(ctx, "m1", 1); err != nil {
+		t.Fatal(err)
 	}
 }

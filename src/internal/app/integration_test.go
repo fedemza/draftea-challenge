@@ -201,3 +201,61 @@ func TestDepositIsIdempotent(t *testing.T) {
 		t.Fatalf("balance %d seq %d; want 700, 1", w.Balance, w.Seq)
 	}
 }
+
+// Keys are scoped by user: two users sending the same key place two independent bets.
+func TestSameKeyFromTwoUsersPlacesTwoBets(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	p := placement(s, 4)
+	_ = s.CreateMarket(ctx, "m1", 4)
+	fund(t, s, "u1", 5_000)
+	fund(t, s, "u2", 5_000)
+	r1, err1 := p.Place(ctx, "u1", "shared-key", bet)
+	r2, err2 := p.Place(ctx, "u2", "shared-key", bet)
+	if err1 != nil || err2 != nil || r1.Status != 201 || r2.Status != 201 || r1.BetID == r2.BetID {
+		t.Fatalf("u1 %+v %v; u2 %+v %v; want two accepted bets with distinct ids", r1, err1, r2, err2)
+	}
+	if n, _ := s.CountBets(ctx, "m1"); n != 2 {
+		t.Fatalf("bets %d; want 2", n)
+	}
+	if err := s.CheckInvariants(ctx, "", 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A status change can arrive before the wallet's first money movement. The deposit still credits once and
+// keeps the status.
+func TestStatusBeforeFirstDeposit(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if err := s.SetStatus(ctx, "u1", "MXN", "suspended"); err != nil {
+		t.Fatal(err)
+	}
+	fund(t, s, "u1", 5_000)
+	w, _ := s.GetWallet(ctx, "u1", "MXN")
+	if w.Balance != 5_000 || w.Seq != 1 || w.Status != "suspended" {
+		t.Fatalf("wallet %+v; want balance 5000, seq 1, suspended", w)
+	}
+	if err := s.CheckInvariants(ctx, "", 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An outcome is written once: a rejection racing an accepted bet under the same key cannot overwrite it.
+func TestOutcomeIsNeverOverwritten(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	p := placement(s, 4)
+	_ = s.CreateMarket(ctx, "m1", 4)
+	fund(t, s, "u1", 5_000)
+	if r, err := p.Place(ctx, "u1", "k1", bet); err != nil || r.Status != 201 {
+		t.Fatalf("place: %+v %v", r, err)
+	}
+	late := store.Outcome{RequestHash: "other", Status: 422, Code: "insufficient_funds"}
+	if err := s.StoreRejection(ctx, "u1", "k1", late); !errors.Is(err, store.ErrKeyExists) {
+		t.Fatalf("a second outcome for the key: want ErrKeyExists, got %v", err)
+	}
+	if o, _ := s.GetOutcome(ctx, "u1", "k1"); o == nil || o.Status != 201 {
+		t.Fatalf("stored outcome %+v; want the original 201", o)
+	}
+}

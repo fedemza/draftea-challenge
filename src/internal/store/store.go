@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -143,6 +144,25 @@ func anyCode(codes []string, code string) bool {
 		}
 	}
 	return false
+}
+
+// retryTxnConflict runs a single-item write, retrying while a transaction in flight holds the item: DynamoDB
+// rejects the write with TransactionConflictException, which the SDK does not retry. The bucket item is
+// checked by every placement and the wallet is in every money transaction, so their plain writes need this.
+func retryTxnConflict(ctx context.Context, write func() error) error {
+	var err error
+	for attempt := 0; attempt < 20; attempt++ {
+		var tce *types.TransactionConflictException
+		if err = write(); !errors.As(err, &tce) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 5 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("%w: %v", ErrConflict, err)
 }
 
 func isConditionFailed(err error) bool {
