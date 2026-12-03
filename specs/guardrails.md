@@ -36,7 +36,9 @@ Non-negotiable. A PR that breaks one is rejected, even if its tests pass.
 ## Tests
 15. Every acceptance criterion has a test. Money paths have level-2 tests against DynamoDB Local
     (`testing.md`); mocks of DynamoDB are not accepted for them.
-16. Tests are never skipped or weakened to pass. A flaky concurrency test is a bug.
+16. Tests are never skipped or weakened to pass. A flaky concurrency test is a bug. Every money condition is
+    mutation-checked: removing it (seq, funds, status, bucket check, barrier, each "if absent", the cursor
+    rule) must make a test fail, or the PR names the other guard that covers it. Tests fail, never hang.
 
 17. Agents never hold AWS credentials. Level 2b and T02b run in a human-provisioned test account with a
     role limited to test tables (`<prefix>-*`); never production.

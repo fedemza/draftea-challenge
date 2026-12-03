@@ -8,7 +8,7 @@ Every Claude Code session used on this project, including retries and dead ends,
 | Session | From → to | Stages | Notes |
 |---|---|---|---|
 | `ea8893d9` | 12-01 15:56 → 12-02 02:36 | 0–2 | Ground rules, privacy hooks, brief analysis, domain. |
-| `8d05f245` (+7 subagents) | 12-02 02:39 → end | 3–10 | Numbers, ADRs, architecture, data, operations, 7R, specs, code slice, synthesis. Subagents fetched AWS docs and ran checks. |
+| `8d05f245` (+7 subagents) | 12-02 02:39 → end | 3–10 | Numbers, ADRs, architecture, data, operations, 7R, specs, code slice (later removed), synthesis. Subagents fetched AWS docs and ran checks. |
 
 ## Branches, retries and dead ends
 | Session | From → to | What it is |

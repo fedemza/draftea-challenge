@@ -30,7 +30,7 @@ The brief lives locally in `brief/` (git-ignored). Never commit it.
 | 7 | Operations: SLOs, failure modes, 10x, rollout, cost | `docs/operations.md` |
 | 7R | Review and correction after two external AI audits: findings checked one by one, before the specs | `ai/audits.md`, fixes in docs |
 | 8 | Specs for an AI agent: tasks, acceptance criteria, guardrails; then decide on the code slice | `specs/` |
-| 9 | Code slice (decided after stage 8, once architecture and specs are done), built against the specs | `src/` |
+| 9 | Code slice (decided after stage 8, once architecture and specs are done), built against the specs | `src/`: built, then dropped before submission (`ai/log.md` #131) |
 | 10 | Synthesis: README, AI notes, page-limit review, defense rehearsal | `README.md`, `ai/notes.md` |
 
 If coding reveals a gap in a spec: update the spec first, log it, then change the code.

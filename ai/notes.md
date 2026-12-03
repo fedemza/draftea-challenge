@@ -1,7 +1,7 @@
 # AI collaboration notes
 
 Claude Code drafted options, numbers and documents; the human took each design decision through stage 7.
-Trail: [`log.md`](log.md) (130 entries, cited below); five external audits in [`audits.md`](audits.md).
+Trail: [`log.md`](log.md) (131 entries, cited below); five external audits in [`audits.md`](audits.md).
 
 **Where the AI was wrong**
 - Concurrency and failures: a read-free update cannot assign the wallet `seq` (#42); three Streams readers
@@ -21,9 +21,9 @@ Trail: [`log.md`](log.md) (130 entries, cited below); five external audits in [`
   real-DynamoDB test rather than redesigned on a reading of the docs (#123).
 
 **What we verified, and how**: AWS limits in the official docs (cited in the log); prices from the mx-central-1
-Price List files (#105); costs in `scripts/capacity_cost_model.py`; pages with `scripts/page_check.py`; the code
-on DynamoDB Local, where removing the bucket check fails a test. Not verified: real DynamoDB or load
-(`specs/testing.md`).
+Price List files (#105); costs in `scripts/capacity_cost_model.py`; pages with `scripts/page_check.py`. A Go
+slice on DynamoDB Local was built, reviewed and then dropped (#125, #130, #131); its lessons are in the specs.
+Not verified: real DynamoDB or load (`specs/testing.md`).
 
 **Autonomous phases.** From 7R the AI resolved findings and wrote specs and code on its own (#112, #121); the
 human checked it through independent audits, not line by line, which found two gaps (#122–124).

@@ -1,6 +1,6 @@
 # T02b Spike on real DynamoDB: bucket-check conflicts (run before T03 goes to production)
 
-**Depends on**: T02 (and the stage 9 slice in `src/`). **Read first**: ADR 0001 (conditional decision),
+**Depends on**: T02. **Read first**: ADR 0001 (conditional decision),
 `docs/architecture.md` §3–4. **Needs**: a human-provisioned test AWS account (`guardrails.md` rule 17).
 
 ## Why first
@@ -10,9 +10,12 @@ item conflict, a burst (≈ 150 bets/s per bucket) would cancel most placements.
 transaction conflicts, so only a real table can answer. Nothing else is built for production until it does.
 
 ## Scope
-Run `src/scripts/aws-conflict-test.sh` (prepared in stage 9, never run without an account): on-demand test
-tables in mx-central-1 with a unique prefix, one market with N buckets, concurrent placements at 12.5, 50 and
-150 bets/s per bucket for 60 s each, then the same load closing the buckets midway; tables deleted after.
+Build `cmd/spike-bucket-conflicts` on the T02 adapter and its placement transaction (7 items, bucket check
+included). A human runs it in the test account: on-demand tables in mx-central-1 with a unique prefix, one
+market with N buckets, one funded wallet per in-flight bet (so conflicts measured are on the bucket item),
+concurrent placements at 12.5, 50 and 150 bets/s per bucket for 60 s each, then the same load closing the
+buckets midway; tables deleted after, also on failure. It refuses to start without
+`CONFIRM_TEST_ACCOUNT=yes`, and a failed bucket close fails the run (it is never ignored).
 
 ## Acceptance criteria
 - **AC1** Reports, per rate: placements attempted, committed, cancelled by `TransactionConflict`, cancelled by

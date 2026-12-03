@@ -9,7 +9,8 @@ Settle every bet of a closed bucket exactly once per result version, surviving c
 ## Scope
 Receive (M, v, b); proceed only if the market's close barrier `closed_v ≥ v` (strong read), else return the
 message; page through bets after the cursor with a
-strong query; settle bets of a page in parallel, one transaction each, conditioned on
+strong query (a bucket ends when the query returns no `LastEvaluatedKey`, never on a short page: a query also
+stops at 1 MB); settle bets of a page in parallel, one transaction each, conditioned on
 `settled_result_version < v`: bet state, wallet credit and hold (won or void), ledger transaction(s), events.
 Lost bets write under `L#B#…`. Corrections reverse and re-settle with one net wallet update. Advance the
 cursor only when every bet of the page is applied; heartbeat the message; drop it if the market moved past v.
@@ -25,9 +26,11 @@ AIMD on throttling with the 8k/s floor; at most 2 buckets per market per worker.
 - **AC5** A worker (or the watchdog) never sweeps before the market's close barrier, even if its own bucket is closed.
 - **AC6** 500k bets across 128 buckets: rate per task and per market reported; the result feeds the T12 sizing.
 - **AC7** Placement on a wallet racing the settlement credit of that wallet: both succeed, `seq` contiguous.
+- **AC8** Several workers sweep one bucket at once (redelivery, lost lease): each bet is paid once; buckets of
+  2.5 pages and of exactly 2 pages are swept to their end.
 
 ## Verify
 `go test -tags=integration ./internal/app/settlement/worker/...`
 
 ## Done when
-AC1–AC5 and AC7 pass; AC6 reported in the PR.
+AC1–AC5, AC7 and AC8 pass; AC6 reported in the PR.

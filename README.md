@@ -16,7 +16,7 @@ leave through a resequencing publisher to Kafka. Go, one module, eight units. St
 
 **Three biggest risks**
 1. Concurrent bucket checks may conflict on real DynamoDB (conditional decision, 0001): measured first by spec
-   T02b, script ready in [`src/`](src/), fallback named.
+   T02b, fallback named.
 2. Kafka publishing at ≈ 50% of MSK Serverless connections from day one: alert at 50%, migrate at 70%.
 3. Unvalidated assumptions ([`docs/assumptions.md`](docs/assumptions.md)): corrections, provider idempotency,
    residency, burst distribution.
@@ -26,4 +26,4 @@ event sourcing, CQRS, sagas, microservices; reopening after a lost Region withou
 
 **Next**: T02b on a test account, then T03 and T07 under [`specs/`](specs/), then the load test (T12).
 Cost ≈ $24.9k/month at 200 bets/s, ±25% ([`docs/operations.md`](docs/operations.md)).
-Code slice: `cd src && make integration`. AI collaboration: [`ai/notes.md`](ai/notes.md).
+No code is submitted: the specs are the build plan. AI collaboration: [`ai/notes.md`](ai/notes.md).

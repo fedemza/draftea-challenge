@@ -89,7 +89,7 @@ decision conditioned on validation rather than change it on a reading of the doc
 
 | Finding | Source | Resolution |
 |---|---|---|
-| Concurrent placements touch the same bucket item and may conflict (DynamoDB cancels transactions sharing an item) | Claude | **Kept, conditional.** ADR 0001 names the risk, the 1% threshold and the fallback (Streams-based late-bet detection, or K admission items). New gate T02b runs first on real DynamoDB; a reproducible script is prepared in `src/` and not run |
+| Concurrent placements touch the same bucket item and may conflict (DynamoDB cancels transactions sharing an item) | Claude | **Kept, conditional.** ADR 0001 names the risk, the 1% threshold and the fallback (Streams-based late-bet detection, or K admission items). New gate T02b runs first on real DynamoDB; the script prepared in `src/` was later removed with the code slice (#131), and T02b specifies it |
 | Bucket formula ignored the check | Claude | 4 WRU per placement in the bucket partition: 128 buckets for 500k |
 | S3 confirmer updates re-trigger the publisher | Claude | Event source filter `INSERT` (T08 AC6) |
 | Pages fit only with the repo's CSS | Claude | `page_check.py` now uses GitHub's table style; documents trimmed |
