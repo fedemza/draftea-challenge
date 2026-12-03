@@ -26,7 +26,7 @@ Every result is durably taken in, versioned, and fanned out to a sweep of all N 
   duplicates have no effect.
 - **AC3** v2 arriving before v1: v1 is recorded stale and nothing is settled at v1.
 - **AC4** Same version with a different snapshot raises the conflict alarm and changes nothing.
-- **AC5** A market with 796 buckets is fanned out correctly (batched progress items), including a crash after the
+- **AC5** A market with 1,280 buckets is fanned out correctly (batched progress items), including a crash after the
   version is stored and before every progress item exists: the replay creates the missing ones.
 - **AC8** Placement on a market whose bucket items were never created is rejected.
 - **AC6** The market is reported complete only when all N buckets are swept to their end.
