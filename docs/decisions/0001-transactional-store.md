@@ -23,7 +23,7 @@ this access pattern, and either a third-party vendor or partial compatibility.
 ## Decision
 **DynamoDB, on-demand, single region, multi-AZ.**
 - Wallets partitioned by user; bets partitioned by `market#bucket` (buckets configured per market,
-  ~48–64 for a popular one), with a user-history GSI. No hot key above 1,000 WCU; no GSI keyed by market.
+  fixed at market creation from expected volume, 80 for a 500k market, stage 7), with a user-history GSI. No hot key above 1,000 WCU; no GSI keyed by market.
 - Every state change and its **event item** (transactional outbox, one event per business fact) are
   written in one `TransactWriteItems`. Streams publishes them; event items live 7 days (TTL) for replay;
   longer windows come from PITR incremental export.
@@ -34,7 +34,7 @@ this access pattern, and either a third-party vendor or partial compatibility.
 ## What we give up
 Ad-hoc SQL for audit and reconciliation (exports to S3 + Athena instead); a strict key design;
 transactions limited to 100 items and cancelled on conflict; 24 h Streams retention (covered by event
-items); **mandatory rollout steps**: raise the table quota (~300k WRU/s for S3) and pre-warm before the
+items); **mandatory rollout steps**: raise each table's quota (≈ 550k WRU/s across the four tables for S3 with 2M bets, stage 7) and pre-warm before the
 first big match, or the first burst is throttled.
 
 ## What would make us change our mind

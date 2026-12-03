@@ -3,23 +3,77 @@
   "$id": "placement-events.schema.json",
   "title": "Topic placement-events (key: user id). Rejections move no money.",
   "allOf": [
-    { "$ref": "common.schema.json#/definitions/envelope" },
-    { "properties": { "aggregate_type": { "const": "placement" }, "type": { "const": "PlacementRejected" }, "seq": { "const": 1 } } }
+    {
+      "$ref": "common.schema.json#/definitions/envelope"
+    },
+    {
+      "properties": {
+        "aggregate_type": {
+          "const": "placement"
+        },
+        "type": {
+          "const": "PlacementRejected"
+        },
+        "seq": {
+          "const": 1
+        }
+      }
+    }
   ],
-  "properties": { "payload": { "$ref": "#/definitions/PlacementRejected" } },
+  "properties": {
+    "payload": {
+      "$ref": "#/definitions/PlacementRejected"
+    }
+  },
   "definitions": {
     "PlacementRejected": {
       "type": "object",
-      "required": ["idempotency_key", "wallet_id", "market_id", "selection_id", "stake", "currency", "reason"],
+      "required": [
+        "idempotency_key",
+        "wallet_id",
+        "market_id",
+        "selection_id",
+        "stake",
+        "currency",
+        "reason",
+        "request_hash"
+      ],
       "properties": {
-        "idempotency_key": { "$ref": "common.schema.json#/definitions/ulid" },
-        "wallet_id": { "type": "string" },
-        "market_id": { "type": "string" },
-        "selection_id": { "type": "string" },
-        "stake": { "$ref": "common.schema.json#/definitions/minor_units" },
-        "currency": { "$ref": "common.schema.json#/definitions/currency" },
-        "reason": { "enum": ["odds_moved", "market_suspended", "insufficient_funds", "account_blocked", "stake_limits"] },
-        "current_odds": { "$ref": "common.schema.json#/definitions/decimal_odds" }
+        "idempotency_key": {
+          "$ref": "common.schema.json#/definitions/ulid"
+        },
+        "wallet_id": {
+          "type": "string"
+        },
+        "market_id": {
+          "type": "string"
+        },
+        "selection_id": {
+          "type": "string"
+        },
+        "stake": {
+          "$ref": "common.schema.json#/definitions/minor_units"
+        },
+        "currency": {
+          "$ref": "common.schema.json#/definitions/currency"
+        },
+        "reason": {
+          "enum": [
+            "odds_moved",
+            "market_suspended",
+            "insufficient_funds",
+            "account_blocked",
+            "stake_limits"
+          ]
+        },
+        "current_odds": {
+          "$ref": "common.schema.json#/definitions/decimal_odds"
+        },
+        "request_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the canonical placement request; lets a rebuilt idempotency record still detect a same-key, different-payload retry"
+        }
       }
     }
   }

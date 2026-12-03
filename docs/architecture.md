@@ -106,7 +106,7 @@ sequenceDiagram
 - **Q1.** DynamoDB commits one of two bets that read `seq = n`; the other gets the current wallet back [V].
   **Insufficient funds** is final and stored. **Contention** (only `seq` moved) is retried; after 3
   attempts a retryable 503 is returned and not stored, so the key can still succeed (ADR 0002).
-- The bet goes to bucket `hash(bet_id) mod N` of its market (48–64 partitions for a popular one). The
+- The bet goes to bucket `hash(bet_id) mod N` of its market (N fixed at market creation, 80 for 500k bets). The
   p99 budget is one batch read, one Redis read and one transaction [V].
 
 ## 4. Settlement (questions 3 and 4)
@@ -191,8 +191,8 @@ sequenceDiagram
   The cursor and the SQS delete are only optimisations: losing them costs re-reads, never money.
 - **Unknown outcome** (commit timeout): retried with the same `ClientRequestToken` (idempotent for 10 min
   [V]); the bet condition holds anyway. A **zombie worker** is stopped by the same conditions and the cursor's.
-- **Effect on the SLO**: a crash delays only the buckets it held, by ≈ 15–20 s (one of 64 is 1.6% [C]).
-  Capping a worker at 2 buckets per market [A] limits one crash to ≈ 3%; it is not an SLO guarantee, since
+- **Effect on the SLO**: a crash delays only the buckets it held, by ≈ 15–20 s (one of 80 is 1.25% [C]).
+  Capping a worker at 2 buckets per market [A] limits one crash to ≈ 2.5%; it is not an SLO guarantee, since
   several crashes or throttling can still miss 60 s (measured in `operations.md`). The watchdog (30 s)
   re-enqueues stalled buckets and alarms if open bets remain on a settled market after 5 minutes.
 

@@ -1,119 +1,91 @@
 # Operations
 
+**[B]** brief · **[C]** calculated · **[A]** assumption · **[V]** to verify in the load test. Prices: AWS Price List,
+mx-central-1 (2026-11), +5% over us-east-1. Model inputs [A]: 45% of bets won or void, 10% rejected, items ≤ 1 KB.
+
 ## 1. Capacity
+An accepted placement costs **17 WRU** (6-item transaction, GSI1, publisher cursor and TTL) and 6 RRU plus
+20 balance reads; an average settlement **10.7 WRU** and 3.5 RRU [C].
 
-Every number is tagged by origin: **[B]** given in the brief · **[C]** calculated from tagged
-inputs · **[A]** our assumption (question for Draftea) · **[V]** a claim to verify before relying on it.
+| Per second [B, A] | Placements + settlements | WRU | RRU | Events |
+|---|---|---|---|---|
+| Peak / burst (S1) | 4k / 12k | 70k / 211k | 106k / 317k | 8k / 25k |
+| S2: + 500k market | 12k + 7.9k | 296k | 344k | 37k |
+| S3: 2M at match end | 12k + 31.7k | **550k** | 426k | 71k |
 
-### Inputs
-| Input | Value | Tag |
+- **Pre-warm** to S3 + 20%: ledger 168k W / 321k R, events 256k W, control 117k W, betting 105k W, GSI1 15k W;
+  one-time ≈ **$0.5k** (one provisioned-unit hour per unit raised [V]). Settlement floor 6.7k/s (ADR 0003).
+- **Buckets** fixed at market creation: N ≥ (placement peak + settlement rate) × 2 WRU ÷ 500 → **80** for 500k.
+- **Kafka** 71 MB/s raw at S3; 5× fan-out nears one cluster's 400 MB/s egress: producer compression (≈ 3× [A]).
+- **Hot store** 1.6 / 3.2 / 4.8 TB at 100 / 200 / 300 bets/s; one user bets every 3–17 s in a burst.
+
+| Tasks (Fargate ARM, 1 vCPU / 2 GB) [A] | Per task /s | Off-live | Live avg | Big match |
+|---|---|---|---|---|
+| `wallet-api` | 1k reads or 300 bets | 6 | 14 | **420** |
+| `settlement` / `stream-jobs` | 1k bets / 5k events | 2 / 4 | 2 / 4 | 40 / 16 |
+
+Ingest and payments: 2 tasks each. Hours fit the monthly average [A]: 510 h at half rate, 220 live h (≈ 430
+bets/s at 200/s), 8 big matches × 3 h. A burst needs 280 `wallet-api` tasks; 300 would leave 200 after an AZ
+loss, so big matches run **420** (N+1 AZ, ≈ +$0.16k/month). Settlement keeps 27 of 40: within the 5-min floor.
+
+## 2. SLOs
+
+| SLO | Objective | Measured by |
 |---|---|---|
-| Placements: quiet / peak / burst after a goal | 200 / 4,000 / 12,000 per s (burst ≈ 60 s) | B |
-| Balance reads | 20 per bet placed | B |
-| Open bets on one popular market | up to 500,000 | B |
-| Settlement | 95% of a market in 60 s, 100% in 5 min | B |
-| Placement p99 / availability | < 400 ms server side / 99.95% | B |
-| Concurrent users at peak | 400,000 | B |
-| Yearly average placement rate | 200/s base; 100/s and 300/s kept as cost scenarios | A |
-| Bets resolving together at a big match's end (all markets) | 0.5M–2M | A |
-| Share of concurrent users actively betting in a burst | 10–50% | A |
-| Deposits and withdrawals | < 50/s | A |
+| Availability | **99.95% in live windows** (calendar ∪ feed in-play) [B] | Good ÷ valid requests; 5xx, 503 and timeouts are bad |
+| Latency | p99 < 400 ms server side, per 5 min [B] | ALB target time + `wallet-api` histogram by outcome |
+| Settlement | 95% ≤ 60 s, all ≤ 5 min from `received_at` [B] | Watchdog projection; alerts at 45 s and 3 min |
+| Money, events | Amount mismatch pages at once; lag p99 < 5 s [A] | Chain checks, reconciliation, oldest unpublished |
 
-### Load
-| Flow | Quiet | Peak | Burst | Tag |
-|---|---|---|---|---|
-| Placements | 200/s | 4,000/s | 12,000/s (720k in one minute) | B |
-| Balance reads | 4k/s | 80k/s | 240k/s | C |
-| Settlement for 95% of N bets in 60 s | 0.95·N/60: 7.9k/s for 500k, 15.8k/s for 1M, 31.7k/s for 2M | | | C |
+Burn-rate alerts (1 h at 14.4×, 6 h at 6×); over 50% of the budget freezes risky changes. No deploys from 2 h
+before a big match until it ends, except rollbacks and approved fixes.
 
-Balance reads at 240k/s need their own read capacity, with read-your-writes for the user's own
-actions (C3). Resolved in ADR 0006: strong reads on DynamoDB, sized and pre-warmed for 240k RRU/s. One placement ≈ 5–6 row writes plus a
-balance update and an outbox record in one atomic unit **[A]** (from the stage 2 model).
+## 3. Failure modes (all money-safe)
+| Failure | Response |
+|---|---|
+| AZ lost | Tasks in the other two AZs; managed stores are multi-AZ |
+| DynamoDB throttling | AIMD down to the settlement floor; placement shedding last (C6) |
+| Redis failover or stale feed | Bounded provider fallback, then retryable rejections (ADR 0005) |
+| Publisher or MSK down | Events wait in DynamoDB (TTL only after publishing); Scan catch-up after 24 h |
+| Worker crash / poison message | Redelivery, conditions skip paid bets / DLQ after 5 attempts with alarm |
+| Provider down | Closed markets without result trigger pull or audited load; deposits wait for retries |
+| Bad deploy | Canary on errors, p99, invariants and publisher lag; automatic rollback |
 
-### Concurrency scenarios (how the system responds, not all sized for)
-| Scenario | Money transactions/s demanded | Tag |
-|---|---|---|
-| S1 Burst alone, or one 500k market settling at peak (7.9k + 4k) | 12k | C |
-| S2 Burst during one 500k market settlement | 12k + 7.9k ≈ 20k | C |
-| S3 Burst during a match end resolving 1M / 2M bets | 12k + 15.8k ≈ 28k / 12k + 31.7k ≈ 44k | C, A |
+## 4. Losing the Region
+Recovery is abroad (us-east-2 [A]; residency C5): daily AWS Backup copies, event evidence replicated with
+S3 RTC (an AWS target, not a bound on our RPO), infrastructure as code. RPO ≈ 1–2 min typical, not guaranteed;
+RTO hours. Global
+tables rejected: MREC does not replicate transactions as a unit; MRSC lacks transactions, TTL and Mexico;
+a standby adds ≈ $11–13k/month. At 4 h the recovery **starts**; nothing reopens until the old Region is
+fenced (IAM deny, provider credentials, edge routing) and checks pass. Edge logs and payment-provider records
+are complementary evidence only: they miss operations whose response was lost and internal ones such as
+settlements. If completeness cannot be shown, reopening is Draftea's decision. Withdrawals reopen last.
+RPO 0 needs another architecture.
 
-Response rule **[A]**: placement has priority (it carries the latency and availability SLOs),
-but settlement keeps a **reserved minimum share** of write capacity so it is never starved during
-long high-traffic periods; above that floor it uses whatever placement leaves. The floor must at
-least cover the 5-minute bound for the largest simultaneous resolution (2M bets / 300 s ≈ 6.7k/s **[C]**).
-Simulated with a hypothetical capacity of 18k/s and no floor **[V]** (one-second steps, burst then peak):
+## 5. What breaks first at 10× (question 7)
+10× = 120k placements/s, 3.2M reads/s, 20M bets settling: 5.5M WRU/s, 712k events/s. (1) **MSK Serverless
+and the publisher** (throughput, ≈ 2,100 Streams shards, Lambda concurrency, 3,000 connections) → MSK Express,
+long-lived producers. (2) **Market buckets** → N = 796. (3) **Quotas** (DynamoDB, Fargate) and Redis cluster mode.
+Cheap fixes now; migrate when MSK egress, Lambda concurrency or connections pass 50% of their limit.
 
-| Scenario | 95% settled at | 100% settled at | 60 s target | 5 min bound |
-|---|---|---|---|---|
-| S2 (500k) | 69 s | 70 s | missed by ~9 s | met |
-| S3 (1M) | 103 s | 106 s | missed | met |
-| S3 (2M) | 170 s | 178 s | missed | met |
+## 6. Rollout
+Shadow mode, then cohorts 1% → 100% (G14); a wallet moves at a quiescent point with its full state. Before
+the first big match: quotas, pre-warm, LCU reservation, load test at S3 (≈ $1.5k/h [C]) to measure every [V].
+Per match: buckets fixed at creation, T−2 h freeze, T−30 min scale-out, T−15 min readiness check; scale down
+only after settlement. Deploys: changed digests, canary with automatic rollback, consumers before producers.
 
-Finding **[C]**: at 18k/s the hard 5-minute bound holds in every scenario, but the 60 s target
-is missed whenever settlement overlaps a burst. **The SLOs are not relaxed [decision]**: stage 4
-evaluates which architecture meets them in S2–S3 (≈ 20k–44k/s), at what cost, and the alternatives.
-The target is per market, so many simultaneous markets is the dominant case, not one large market.
+## 7. Cost per month (USD)
 
-**Placement and settlement do not cost the same [A, V]**. A placement is one synchronous commit
-(idempotency record, bet, transaction, 2 entries, wallet balance, outbox ≈ 7 rows). A settlement
-writes ≈ 7 rows for a winner and ≈ 5 for a loser (no user wallet change), but it can batch many bets
-per commit. "Transactions/s" above is therefore a first approximation. Capacity is re-expressed in
-commits/s and row writes/s once the store is chosen, and the relative cost is measured.
+| Service | 100/s | 200/s | 300/s |
+|---|---|---|---|
+| DynamoDB requests (writes + reads) | 5,904 | 11,803 | 17,707 |
+| DynamoDB storage, PITR, daily export | 842 | 1,684 | 2,526 |
+| MSK Serverless, Firehose, Lambda publisher | 1,000 | 1,270 | 1,538 |
+| S3 archive (year 5) + regional recovery | 429 | 858 | 1,287 |
+| Fargate + ALB (LCU reservation) | 1,314 | 1,464 | 1,607 |
+| ElastiCache Valkey (2 × r7g.large) | 269 | 269 | 269 |
+| CloudWatch, network, SQS, Athena | 904 | 1,154 | 1,404 |
+| **Total** | **≈ 10.7k** | **≈ 18.5k** | **≈ 26.3k** |
 
-### Per-user contention
-720k bets in a burst minute over the active share of 400k concurrent users **[C, A]**:
-10% active → 18 bets/user/min (one per 3.3 s); 25% → 7.2 (8.3 s); 50% → 3.6 (17 s). Even at 10%
-the average gap is two orders of magnitude above a single write (tens of ms **[V]**), so per-wallet
-serialisation is not a throughput risk on average. The risk is the tail: power users and bots
-firing parallel requests. That is the correctness case of question 1, plus rate limiting.
-The bet distribution per user is a question for Draftea.
-
-### Hot spots
-1. **System accounts** `stakes_in_play` and `house` take a write on every placement and settlement
-   (12k–44k/s). A stored running balance there serialises everything. Alternatives: stage 4.
-2. **Popular market**: status and odds read at up to 12k/s per market; 500k bets read by market at settlement.
-3. **Balance reads**: 240k/s, see above.
-4. **One user's wallet**: only for that user's own races.
-
-### Latency budget (400 ms p99) [V]
-The split is a target, not a measurement: edge, auth and validation; market status and odds
-check; atomic write; retries and failover. Its two largest unknowns: **(a)** how the odds
-service delivers prices. Push (stream) allows a local in-memory check; request/response puts
-the provider's latency inside our p99 at 12k/s. **(b)** the atomic write's p99 under burst
-contention. Both are measured before claiming any headroom (stage 4, and the code slice if built).
-
-### Settlement throughput [V]
-Workers needed = demanded rate ÷ measured per-worker rate. Work is split into idempotent chunks
-per (bet, result version), so a crashed chunk is reprocessed safely. Per-worker throughput is
-unknown; the database write rate is expected to bind first.
-
-### Storage
-Bytes per bet **[A]**: bet 300 · placement transaction 500 (header 200 + 2 entries × 150) ·
-settlement transaction 650 (header + 3 entries, the winner case) · idempotency record 150.
-Raw 1,600 B; ×2 for indexes in the transactional store = 3,200 B.
-
-| Yearly avg | Bets/day | Hot store, 90 days | Archive, 5 years (raw, no indexes, no idempotency) | Tag |
-|---|---|---|---|---|
-| 100/s | 8.6M | 2.5 TB | 23 TB | C |
-| **200/s** | **17.3M** | **5.0 TB** | **46 TB** | C |
-| 300/s | 25.9M | 7.5 TB | 69 TB | C |
-
-The earlier "100 TB" was 5 years **in transactional format** (with indexes and idempotency records),
-which is not what is archived. Not included: corrections, deposits and withdrawals (low volume),
-outbox rows (deleted after publishing), event-log retention, backups and replicas, analytics
-copies. Columnar compression in the archive would shrink it further **[V]**. Archive integrity rules
-(late corrections, old duplicates): `data-and-events.md`.
-
-### Availability
-99.95% ≈ 22 min of placement downtime per month **[C]**. Failover duration of the chosen store **[V]**.
-
-### 10× (question 7)
-120k placements/s and 2.4M balance reads/s **[C]**. A single write primary and any shared-account
-hot row break first. A placement touches one user's wallet and no other user's data, so wallets
-can be partitioned by user id (stage 4).
-
-## Rollout (stage 7 draft)
-**Delivery** (decision 5.1). CI builds every binary reproducibly (`-trimpath -buildvcs=false` [V]) and deploys
-only units whose image digest changed. Mixed versions run at once, so items, messages and events stay
-compatible for one release: add fields first, remove later, deploy consumers before producers. All ECS
-units share one service template; alarms are grouped by symptom (placement, settlement, money movement).
+Writes (9.7k at 200/s) are 52% of the bill, 58% of them on `events` and `control` (ADR 0008 and publishing
+guarantees). Levers after measuring: one cursor write per batch, events under 1 KB, provisioned baseline [V].

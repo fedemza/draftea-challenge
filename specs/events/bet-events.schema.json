@@ -3,44 +3,159 @@
   "$id": "bet-events.schema.json",
   "title": "Topic bet-events (key: bet id). Complete, ordered lifecycle of each bet.",
   "allOf": [
-    { "$ref": "common.schema.json#/definitions/envelope" },
-    { "properties": { "aggregate_type": { "const": "bet" } } }
+    {
+      "$ref": "common.schema.json#/definitions/envelope"
+    },
+    {
+      "properties": {
+        "aggregate_type": {
+          "const": "bet"
+        }
+      }
+    }
   ],
   "oneOf": [
-    { "properties": { "type": { "const": "BetPlaced" }, "payload": { "$ref": "#/definitions/BetPlaced" } } },
-    { "properties": { "type": { "const": "BetWon" }, "payload": { "$ref": "#/definitions/BetSettled" } } },
-    { "properties": { "type": { "const": "BetLost" }, "payload": { "$ref": "#/definitions/BetSettled" } } },
-    { "properties": { "type": { "const": "BetVoided" }, "payload": { "$ref": "#/definitions/BetSettled" } } },
-    { "properties": { "type": { "const": "BetSettlementReversed" }, "payload": { "$ref": "#/definitions/BetSettled" } } }
+    {
+      "properties": {
+        "type": {
+          "const": "BetPlaced"
+        },
+        "payload": {
+          "$ref": "#/definitions/BetPlaced"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "BetWon"
+        },
+        "payload": {
+          "$ref": "#/definitions/BetSettled"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "BetLost"
+        },
+        "payload": {
+          "$ref": "#/definitions/BetSettled"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "BetVoided"
+        },
+        "payload": {
+          "$ref": "#/definitions/BetSettled"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "BetSettlementReversed"
+        },
+        "payload": {
+          "$ref": "#/definitions/BetSettled"
+        }
+      }
+    }
   ],
   "definitions": {
     "BetPlaced": {
       "type": "object",
-      "required": ["bet_id", "wallet_id", "market_id", "selection_id", "stake", "currency", "requested_odds", "accepted_odds", "tolerance_bps", "txn"],
+      "required": [
+        "bet_id",
+        "wallet_id",
+        "market_id",
+        "selection_id",
+        "stake",
+        "currency",
+        "requested_odds",
+        "accepted_odds",
+        "tolerance_bps",
+        "txn",
+        "request_hash",
+        "idempotency_key"
+      ],
       "properties": {
-        "bet_id": { "type": "string" },
-        "wallet_id": { "type": "string" },
-        "market_id": { "type": "string" },
-        "selection_id": { "type": "string" },
-        "stake": { "$ref": "common.schema.json#/definitions/minor_units" },
-        "currency": { "$ref": "common.schema.json#/definitions/currency" },
-        "requested_odds": { "$ref": "common.schema.json#/definitions/decimal_odds" },
-        "accepted_odds": { "$ref": "common.schema.json#/definitions/decimal_odds" },
-        "tolerance_bps": { "type": "integer", "minimum": 0, "maximum": 500 },
-        "txn": { "$ref": "common.schema.json#/definitions/txn" }
+        "bet_id": {
+          "type": "string"
+        },
+        "wallet_id": {
+          "type": "string"
+        },
+        "market_id": {
+          "type": "string"
+        },
+        "selection_id": {
+          "type": "string"
+        },
+        "stake": {
+          "$ref": "common.schema.json#/definitions/minor_units"
+        },
+        "currency": {
+          "$ref": "common.schema.json#/definitions/currency"
+        },
+        "requested_odds": {
+          "$ref": "common.schema.json#/definitions/decimal_odds"
+        },
+        "accepted_odds": {
+          "$ref": "common.schema.json#/definitions/decimal_odds"
+        },
+        "tolerance_bps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "txn": {
+          "$ref": "common.schema.json#/definitions/txn"
+        },
+        "request_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the canonical placement request; lets a rebuilt idempotency record still detect a same-key, different-payload retry"
+        },
+        "idempotency_key": {
+          "$ref": "common.schema.json#/definitions/ulid"
+        }
       }
     },
     "BetSettled": {
       "type": "object",
       "description": "BetWon, BetLost, BetVoided and BetSettlementReversed. For a reversal, txn is the reversing transaction.",
-      "required": ["bet_id", "wallet_id", "market_id", "result_version", "txn"],
+      "required": [
+        "bet_id",
+        "wallet_id",
+        "market_id",
+        "result_version",
+        "txn"
+      ],
       "properties": {
-        "bet_id": { "type": "string" },
-        "wallet_id": { "type": "string" },
-        "market_id": { "type": "string" },
-        "result_version": { "type": "integer", "description": "Provider version; may skip numbers" },
-        "payout": { "$ref": "common.schema.json#/definitions/minor_units" },
-        "txn": { "$ref": "common.schema.json#/definitions/txn" }
+        "bet_id": {
+          "type": "string"
+        },
+        "wallet_id": {
+          "type": "string"
+        },
+        "market_id": {
+          "type": "string"
+        },
+        "result_version": {
+          "type": "integer",
+          "description": "Provider version; may skip numbers"
+        },
+        "payout": {
+          "$ref": "common.schema.json#/definitions/minor_units"
+        },
+        "txn": {
+          "$ref": "common.schema.json#/definitions/txn"
+        }
       }
     }
   }
