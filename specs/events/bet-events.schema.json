@@ -128,7 +128,7 @@
     },
     "BetSettled": {
       "type": "object",
-      "description": "BetWon, BetLost, BetVoided and BetSettlementReversed. For a reversal, txn is the reversing transaction.",
+      "description": "BetWon, BetLost, BetVoided and BetSettlementReversed. For a reversal, txn is the reversing transaction. A bet committed after the market's result was received is BetVoided (stake refunded).",
       "required": [
         "bet_id",
         "wallet_id",
@@ -148,7 +148,8 @@
         },
         "result_version": {
           "type": "integer",
-          "description": "Provider version; may skip numbers"
+          "description": "Provider version; may skip numbers",
+          "minimum": 1
         },
         "payout": {
           "$ref": "common.schema.json#/definitions/minor_units"

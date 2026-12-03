@@ -1,6 +1,6 @@
 # Architecture
 
-Choices are argued in `docs/decisions/` (0001–0007); keys and events in `data-and-events.md`; failure
+Choices are argued in `docs/decisions/` (0001–0008); keys and events in `data-and-events.md`; failure
 modes and cost in `operations.md`. Tags: **[A]** assumption, **[C]** calculated, **[V]** to verify.
 
 ## 1. Context
@@ -42,12 +42,11 @@ flowchart LR
   OPS[ops-jobs] --> DB
   DB -- Streams, only reader --> PUB[publisher Lambda] --> K[(MSK Serverless)]
   US[User service] --> SJ[stream-jobs]
-  K --> SJ --> QP
-  K --> PAY
-  K --> FH[Firehose to S3]
+  K --> SJ
+  K --> FH[Firehose to S3] -- copy confirmed: set TTL --> PUB
   K --> DT[Downstream teams]
 ```
-*odds-ingest and stream-jobs also write DynamoDB (market status, user status).*
+*odds-ingest and stream-jobs also write DynamoDB (market status, user status). `payments` polls pending withdrawals; it reads no Kafka.*
 
 | Unit | Runs on, scales on | If it fails |
 |---|---|---|
@@ -55,9 +54,9 @@ flowchart LR
 | `odds-ingest` | Fargate, 2 tasks | Cache not fresh: bounded provider fallback, then retryable rejections. Settlement goes on (C6) |
 | `results-ingest` | Fargate, 2 tasks | Settlement waits; the provider redelivers. Placement goes on |
 | `settlement` | Fargate; SQS depth, match calendar | Messages are redelivered; the watchdog re-enqueues stalled buckets (§5) |
-| `payments` | Fargate, 2 tasks; holds the payment secrets | Deposits wait for provider retries [A]; withdrawals queue up |
-| `publisher` | Lambda, one per Streams shard | Events delayed, not lost: event items live 7 days |
-| `stream-jobs` | Fargate, per Kafka partition | Late bets, system projections and user status lag (alarm on lag) |
+| `payments` | Fargate, 2 tasks; holds the payment secrets | Deposits wait for provider retries [A]; withdrawals wait, reserved |
+| `publisher` | Lambda per Streams shard, plus the S3 confirmer | Events delayed, not lost: an event leaves DynamoDB only after its copy is in S3 |
+| `stream-jobs` | Fargate, per Kafka partition | System projections and user status lag (alarm on lag) |
 | `ops-jobs` | Fargate scheduled tasks | Detection delayed; on no money path |
 
 - **Edge (5.2).** Draftea's edge does TLS, WAF, rate limiting and authentication (G12); an internal ALB
@@ -89,7 +88,7 @@ sequenceDiagram
     A->>R: market status, odds, feed heartbeat
     A->>A: open, fresh, within the user's tolerance, stake limits, funds
     A->>D: TransactWriteItems
-    Note over A,D: wallet: balance -= stake, seq = n+1, if seq = n and balance >= stake and status = active<br/>+ ledger entry (wallet, n+1) + bet in its market bucket<br/>+ idempotency record if absent + BetPlaced event
+    Note over A,D: wallet: balance -= stake, seq = n+1, if seq = n and balance >= stake and status = active<br/>+ check: the bet's bucket is open + ledger entry (wallet, n+1) + bet<br/>+ idempotency record if absent + 2 events (wallet, bet): 7 items
     alt committed
       A-->>C: 201 bet accepted at the accepted odds
     else Q1: wallet condition failed, DynamoDB returns the current wallet
@@ -105,7 +104,8 @@ sequenceDiagram
   (odds, funds, status), is written with "if absent", so exactly one outcome per key ever exists.
 - **Q1.** DynamoDB commits one of two bets that read `seq = n`; the other gets the current wallet back [V].
   **Insufficient funds** is final and stored. **Contention** (only `seq` moved) is retried; after 3
-  attempts a retryable 503 is returned and not stored, so the key can still succeed (ADR 0002).
+  attempts a retryable 503 is returned and not stored, so the key can still succeed (ADR 0002). Unprocessed
+  keys of the batch read are retried, never taken as absent; a recomputed transaction gets a new token.
 - The bet goes to bucket `hash(bet_id) mod N` of its market (N fixed at market creation, 80 for 500k bets). The
   p99 budget is one batch read, one Redis read and one transaction [V].
 
@@ -126,6 +126,7 @@ sequenceDiagram
   Q->>K: result (M, v)
   alt v > applied_result_version
     K->>D: one transaction: store result, applied_result_version = v, a progress item per bucket
+    K->>D: close every bucket of M (idempotent batches)
   else v = applied_result_version (replay, crash or duplicate)
     K->>D: read the progress items: resume, no new effect
   else v < applied_result_version
@@ -137,7 +138,7 @@ sequenceDiagram
     Q->>W: bucket (M, v, b)
     loop pages of 100 bets after the bucket's cursor (strong query)
       W->>D: one transaction per bet, bets of a page in parallel: if bet.settled_result_version < v<br/>+ wallet credit and hold for won or void + ledger + event
-      W->>D: advance the cursor if unchanged
+      W->>D: advance the cursor only when every bet of the page is applied
     end
     W->>Q: delete the message
   end
@@ -156,10 +157,12 @@ sequenceDiagram
   **Out of order**: a lower version is recorded and ignored.
   **Correction**: a higher version re-runs the same flow; each bet settled at an older version gets a
   full reversal plus the new outcome, with holds and debt as in C1 (rules in `data-and-events.md`).
-- **Late bets**: `applied_result_version` is written before any query; `stream-jobs` reads each market once
-  per batch of `BetPlaced` (strong read, after those bets committed) and enqueues them if a result exists.
-- **Duration**: 95% of 500k in 60 s needs ≥ 7.9k bets/s [C]; tables are pre-warmed for ≈ 44k/s, workers
-  sized on measured rate [V]. The 6.7k/s floor bounds even 2M bets to 5 minutes (ADR 0003).
+- **Admission cut, no dependency on the bus.** Buckets are closed before any sweep, and placement checks its
+  bucket inside the transaction: a racing bet either commits first, and the sweep sees it, or fails. A bet
+  committed after `received_at` is voided and alarmed (domain rule 6). A market is complete only when every
+  closed bucket has been swept to its end.
+- **Duration**: 95% of 500k in 60 s needs ≥ 7.9k bets/s [C]; tables are pre-warmed to S3 + 20%, workers sized
+  on measured rate [V]. The 8k/s floor settles 2M bets in 250 s, within 5 minutes (ADR 0003).
 
 ## 5. Failure case: a worker dies after paying, before it records progress
 
@@ -189,7 +192,7 @@ sequenceDiagram
 - **Why nothing is paid twice**: the credit, the ledger entry, the event and the bet's
   `settled_result_version = v` mark are one transaction. Either all exist or none does, and the mark is the condition for the credit.
   The cursor and the SQS delete are only optimisations: losing them costs re-reads, never money.
-- **Unknown outcome** (commit timeout): retried with the same `ClientRequestToken` (idempotent for 10 min
+- **Unknown outcome** (commit timeout): retried with the same `ClientRequestToken` and the same items (idempotent for 10 min
   [V]); the bet condition holds anyway. A **zombie worker** is stopped by the same conditions and the cursor's.
 - **Effect on the SLO**: a crash delays only the buckets it held, by ≈ 15–20 s (one of 80 is 1.25% [C]).
   Capping a worker at 2 buckets per market [A] limits one crash to ≈ 2.5%; it is not an SLO guarantee, since

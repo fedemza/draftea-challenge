@@ -4,54 +4,177 @@
   "title": "Shared definitions: envelope and ledger transaction block",
   "description": "Major version 1. Additive changes only (docs/data-and-events.md, schema evolution). Readers must ignore unknown fields.",
   "definitions": {
-    "ulid": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
-    "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "description": "ISO 4217" },
-    "minor_units": { "type": "integer", "description": "Signed amount in minor units (centavos). Never a float." },
-    "decimal_odds": { "type": "string", "pattern": "^[1-9][0-9]*\\.[0-9]{2,4}$", "description": "Exact decimal odds as a string" },
-    "seq": { "type": "integer", "minimum": 1 },
+    "ulid": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217"
+    },
+    "minor_units": {
+      "type": "integer",
+      "description": "Signed amount in minor units (centavos). Never a float."
+    },
+    "decimal_odds": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*\\.[0-9]{2,4}$",
+      "description": "Exact decimal odds as a string"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
     "entry": {
       "type": "object",
-      "required": ["account", "amount"],
+      "required": [
+        "account",
+        "amount"
+      ],
       "properties": {
         "account": {
           "type": "string",
-          "pattern": "^(user:[A-Za-z0-9_-]+:wallet|system:(stakes_in_play|withdrawals_pending|payments_clearing|house))$"
+          "pattern": "^(user:[A-Za-z0-9_-]+:wallet|system:(stakes_in_play|withdrawals_pending|payments_clearing|house|migration))$"
         },
-        "amount": { "$ref": "#/definitions/minor_units" }
+        "amount": {
+          "$ref": "#/definitions/minor_units"
+        }
       }
     },
     "txn": {
       "type": "object",
-      "description": "Full ledger transaction. Present on every event whose fact posts one, including system-only facts. Money is counted by txn_id, never by event_id.",
-      "required": ["txn_id", "owner", "seq", "type", "currency", "entries"],
+      "description": "Full ledger transaction. Present on every event whose fact posts one, including system-only facts. Money is counted by txn_id, never by event_id. balance_after is required when the owner is a wallet. Domain invariants (entries sum to zero, reason matches type) are checked by replay fixtures, not by this schema.",
+      "required": [
+        "txn_id",
+        "owner",
+        "seq",
+        "type",
+        "currency",
+        "entries"
+      ],
       "properties": {
-        "txn_id": { "$ref": "#/definitions/ulid" },
-        "owner": { "type": "string", "pattern": "^(W|B|WD)#.+$", "description": "Aggregate the transaction belongs to" },
-        "seq": { "$ref": "#/definitions/seq" },
-        "type": {
-          "enum": ["DepositCredited", "BetPlaced", "BetWon", "BetLost", "BetVoided", "BetSettlementReversed",
-                   "WithdrawalReserved", "WithdrawalConfirmed", "WithdrawalRefunded", "DebtWrittenOff"]
+        "txn_id": {
+          "$ref": "#/definitions/ulid"
         },
-        "currency": { "$ref": "#/definitions/currency" },
-        "entries": { "type": "array", "minItems": 2, "items": { "$ref": "#/definitions/entry" }, "description": "Amounts sum to zero" },
-        "balance_after": { "$ref": "#/definitions/minor_units", "description": "Wallet balance after the transaction; only when the owner is a wallet" },
-        "reverses_txn_id": { "$ref": "#/definitions/ulid" }
-      }
+        "owner": {
+          "type": "string",
+          "pattern": "^(W|B|WD)#.+$",
+          "description": "Aggregate the transaction belongs to"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq"
+        },
+        "type": {
+          "enum": [
+            "DepositCredited",
+            "BetPlaced",
+            "BetWon",
+            "BetLost",
+            "BetVoided",
+            "BetSettlementReversed",
+            "WithdrawalReserved",
+            "WithdrawalConfirmed",
+            "WithdrawalRefunded",
+            "DebtWrittenOff",
+            "ManualAdjustment",
+            "MigrationIn",
+            "MigrationOut"
+          ]
+        },
+        "currency": {
+          "$ref": "#/definitions/currency"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/definitions/entry"
+          },
+          "description": "Amounts sum to zero"
+        },
+        "balance_after": {
+          "$ref": "#/definitions/minor_units",
+          "description": "Wallet balance after the transaction; only when the owner is a wallet"
+        },
+        "reverses_txn_id": {
+          "$ref": "#/definitions/ulid"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "owner": {
+                "pattern": "^W#"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "balance_after"
+            ]
+          }
+        }
+      ]
     },
     "envelope": {
       "type": "object",
-      "required": ["event_id", "type", "schema_version", "aggregate_type", "aggregate_id", "seq", "occurred_at", "causation_id", "correlation_id", "payload"],
+      "required": [
+        "event_id",
+        "type",
+        "schema_version",
+        "aggregate_type",
+        "aggregate_id",
+        "seq",
+        "occurred_at",
+        "causation_id",
+        "correlation_id",
+        "payload"
+      ],
       "properties": {
-        "event_id": { "$ref": "#/definitions/ulid", "description": "Identifies one delivery unit" },
-        "type": { "type": "string" },
-        "schema_version": { "const": 1 },
-        "aggregate_type": { "enum": ["wallet", "wallet_status", "bet", "withdrawal", "market", "placement"] },
-        "aggregate_id": { "type": "string" },
-        "seq": { "$ref": "#/definitions/seq", "description": "Contiguous per aggregate; consumers apply last_seq + 1 and ignore seq <= last_seq" },
-        "occurred_at": { "type": "string", "format": "date-time" },
-        "causation_id": { "type": "string", "description": "Input that caused the fact: idempotency key, provider id or result version" },
-        "correlation_id": { "$ref": "#/definitions/ulid", "description": "Shared by all events of one fact" },
-        "payload": { "type": "object" }
+        "event_id": {
+          "$ref": "#/definitions/ulid",
+          "description": "Identifies one delivery unit"
+        },
+        "type": {
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "aggregate_type": {
+          "enum": [
+            "wallet",
+            "wallet_status",
+            "bet",
+            "withdrawal",
+            "market",
+            "placement"
+          ]
+        },
+        "aggregate_id": {
+          "type": "string"
+        },
+        "seq": {
+          "$ref": "#/definitions/seq",
+          "description": "Contiguous per aggregate; consumers apply last_seq + 1 and ignore seq <= last_seq"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "causation_id": {
+          "type": "string",
+          "description": "Input that caused the fact: idempotency key, provider id or result version"
+        },
+        "correlation_id": {
+          "$ref": "#/definitions/ulid",
+          "description": "Shared by all events of one fact"
+        },
+        "payload": {
+          "type": "object"
+        }
       }
     }
   }

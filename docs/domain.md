@@ -20,7 +20,8 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 | `system:stakes_in_play` | Stakes of open bets; entries reference the bet. |
 | `system:withdrawals_pending` | Funds reserved for withdrawals awaiting the provider. |
 | `system:payments_clearing` | Counterpart of deposits and confirmed withdrawals. |
-| `system:house` | House P&L: lost stakes, paid winnings, debt write-offs. |
+| `system:house` | House P&L: lost stakes, paid winnings, debt write-offs, approved adjustments. |
+| `system:migration` | Opening balances moved from a previous wallet system (G14); reconciled to zero against it. |
 
 ## Transactions
 | Fact | Entries (from → to) |
@@ -33,16 +34,23 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 | Result corrected | full reversal of the previous settlement transaction, then the new outcome's transaction; both reference the result version |
 | Withdrawal reserved / confirmed / failed | wallet → pending; pending → clearing; pending → wallet |
 | Debt written off | house → wallet: amount to bring the balance to zero |
+| Manual adjustment | house ↔ wallet, with reason code, requester and a second approver (four eyes) |
+| Migration in / out | migration → wallet / wallet → migration, at a quiescent point (G14) |
 
 `payout = floor(stake × accepted_odds)` in minor units; the rounding remainder stays with the house.
 
 ## State machines
 - **Bet**: `Open` → `Won` | `Lost` | `Void`. A correction moves a settled bet to another final state.
   Rejected placements never become bets.
-- **Market result**: a version greater than the applied one replaces it; equal is a duplicate (it only resumes an unfinished settlement)
-  (ignored); lower is stale (ignored and recorded).
-- **Withdrawal**: `Requested` → `Reserved` → `Sent` → `Confirmed` | `Failed`. A timeout moves it to
-  `Unknown`, resolved only by reconciliation with the provider; funds are never released on timeout.
+- **Market result**: each result is a full snapshot of the market. A higher version replaces the applied
+  one; the same version with the same content is a duplicate (it only resumes an unfinished settlement);
+  the same version with different content is a conflict (alarm, manual review); a lower one is stale.
+- **Market admission**: each bucket of a market is `open` until settlement closes it; a closed bucket
+  rejects new bets, so every accepted bet is visible to the sweep that follows.
+- **Withdrawal**: `Reserved` → `Sending` (claimed before calling the provider) → `Sent` → `Confirmed` |
+  `Failed`. No answer moves it to `Unknown`, resolved only by querying the provider with the same
+  `withdrawal_id` or by reconciliation; it is re-sent only if the provider deduplicates that key.
+  Funds are never released on a timeout.
 - **Deposit**: credited once per provider transaction id.
 
 ## Business rules
@@ -57,15 +65,19 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 5. **Withdrawable** = `max(0, balance − active_holds)`. Holds cover every settlement credit (full
    payout including stake, and void refunds) for a configurable window (10 min). A correction
    inside the window removes the hold of the reversed credit.
-6. **Past-posting** (bets accepted after the event happened) is out of scope; market suspension
-   from the odds feed is the only mitigation. Question for Draftea.
+6. **Past-posting** from outside (the event happened, the feed has not said so) is out of scope (G11).
+   Inside our system, a bet committed after we received the market's result is **voided** (stake
+   refunded) and raises an alarm, never settled with the known result.
+7. **Manual adjustments** need a reason code and a second approver, and are posted like any other
+   transaction. Late corrections on archived markets do not use them: their bets are rehydrated and
+   settled by the normal flow, so each bet keeps a correct state and version.
 
 ## Invariants
 1. Every ledger transaction sums to zero per currency: money is never created or destroyed.
 2. Wallet balance = sum of its entries; any stored or cached balance is derivable and checkable.
 3. Balance ≥ 0 except as the result of a correction.
 4. Every external input is applied at most once (deposit id, idempotency key, (bet, result version),
-   withdrawal id).
+   withdrawal id), and a withdrawal is sent to the provider under one stable key.
 5. A bet's final state is the outcome of its market's highest result version.
 6. Entries are immutable and totally ordered per wallet; corrections are new entries.
 7. Withdrawal funds are never released without a provider-confirmed failure.
@@ -74,4 +86,5 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 ## Decided in stage 2
 Double-entry ledger · stake moved to `stakes_in_play` on acceptance · corrections as full reversal
 plus re-settlement · debt as negative balance · holds on full settlement credits · no release on
-withdrawal timeout · past-posting out of scope.
+withdrawal timeout · external past-posting out of scope. Stage 7R: bucket admission, internal late-bet
+void, withdrawal claim and provider key, audited manual adjustments, full-snapshot results.

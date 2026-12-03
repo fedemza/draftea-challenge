@@ -28,6 +28,7 @@ The brief lives locally in `brief/` (git-ignored). Never commit it.
 | 5 | Architecture: context, containers, sequences, code organization | `docs/architecture.md` |
 | 6 | Data and events: schemas, consistency, catalog, versioning | `docs/data-and-events.md` |
 | 7 | Operations: SLOs, failure modes, 10x, rollout, cost | `docs/operations.md` |
+| 7R | Review and correction after two external AI audits: findings checked one by one, before the specs | `ai/audits.md`, fixes in docs |
 | 8 | Specs for an AI agent: tasks, acceptance criteria, guardrails; then decide on the code slice | `specs/` |
 | 9 | Code slice (decided after stage 8, once architecture and specs are done), built against the specs | `src/` |
 | 10 | Synthesis: README, AI notes, page-limit review, defense rehearsal | `README.md`, `ai/notes.md` |
