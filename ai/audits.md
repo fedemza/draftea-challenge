@@ -81,3 +81,25 @@ and the concrete minor ones without reopening a review stage, and to move the re
 | Incremental consumers vs. projections needing history | Agree | Distinguished in `data-and-events.md` §5 |
 | `page_check` succeeds when deliverables are missing | Agree | Fails unless `--allow-missing` |
 | Corrections and backlog variant in the cost model | Partly | Load test scenario (T12), not a model change |
+
+## Fourth and fifth audits (Claude on `54757e5`, Codex on the stage 8 working tree)
+Claude: 81/100 for the work, 71 if delivered as is. Codex: 88 and 82. Both checked before acting; findings
+already fixed in the repo were not reworked. The human has no AWS account, and asked to keep the design as a
+decision conditioned on validation rather than change it on a reading of the documentation.
+
+| Finding | Source | Resolution |
+|---|---|---|
+| Concurrent placements touch the same bucket item and may conflict (DynamoDB cancels transactions sharing an item) | Claude | **Kept, conditional.** ADR 0001 names the risk, the 1% threshold and the fallback (Streams-based late-bet detection, or K admission items). New gate T02b runs first on real DynamoDB; a reproducible script is prepared in `src/` and not run |
+| Bucket formula ignored the check | Claude | 4 WRU per placement in the bucket partition: 128 buckets for 500k |
+| S3 confirmer updates re-trigger the publisher | Claude | Event source filter `INSERT` (T08 AC6) |
+| Pages fit only with the repo's CSS | Claude | `page_check.py` now uses GitHub's table style; documents trimmed |
+| Codex transcripts missing | Claude | Listed in `ai/transcripts/INDEX.md` as missing (audits 2, 3, 5); the human must export them |
+| Autonomous phases need human-review evidence | Claude | `ai/notes.md` states what the human reviewed and how |
+| [V] items lost when ADRs were condensed | Claude | Verification register in `specs/testing.md` |
+| No interface contracts; components without a task; dependency list; AWS credentials; config scattered; availability in a 60 s test | Claude | `specs/contracts/` (OpenAPI, SQS messages, items, Redis, defaults); market creation (T06), shedding valve (T03), withdrawal request (T09), manual adjustment (T11), SLO dashboards (T13); pre-approved dependencies and rule 17; error rate per scenario (T12) |
+| A retried withdrawal request can create a second withdrawal | Codex | Client key; one transaction for reservation, withdrawal and key (T09 AC7) |
+| Archive must delete hot ledger copies, but rules forbid any delete | Codex | Only the archiver role, only `seq ≤` the verified checkpoint (guardrail 3, T11 AC6, T13 AC2) |
+| 100 actions per transaction, not 100 progress items; crash during batched creation; workers could sweep before every bucket closed | Codex | Batched creation with replay (T06 AC5); market close barrier `closed_v` gates workers and watchdog (T07 AC5) |
+| Projection dedup and update must be atomic; restore with a missing debit must not reopen that wallet | Codex | T10 AC5; T13 AC4 |
+| Build vs. integration dependencies; T05 writes the market item; overflow; fallback wording; 50/70 in T12; AZ loss during a 500k settlement | Codex | DAG note; T05 depends on T02; T01 AC8; T05 AC1; T12 AC4; 15 settlement tasks in live windows |
+| Late-bet void legality; Deep Archive 12 h for corrections; MSK at 50% on day 1 | Claude | Already G11 and C1 questions; kept as documented limitations |

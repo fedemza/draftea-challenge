@@ -19,6 +19,8 @@ Pure Go types and functions for money, ledger transactions, wallets, bets, marke
 - Holds: per-minute buckets, ceil rounding, expiry ignored at read time (ADR 0006).
 - Validators: result snapshot covers every market selection exactly once; manual adjustment has two distinct
   approvers.
+- Bounds: stake within limits (`contracts/items-and-config.md`); all money arithmetic checked for overflow
+  (sums, products with odds); an overflow is a typed error, never a wrapped value.
 
 ## Acceptance criteria
 - **AC1** (property) Every transaction built for any fact sums to zero per currency and has ≥ 2 entries.
@@ -28,6 +30,7 @@ Pure Go types and functions for money, ledger transactions, wallets, bets, marke
 - **AC4** Two results with the same version and different selections → `Conflict`; lower version → `Stale`.
 - **AC5** A snapshot missing a selection, or listing one twice, is rejected.
 - **AC6** A manual adjustment approved by its requester is rejected.
+- **AC8** Payout of the maximum stake at the maximum odds does not overflow; a crafted overflow is rejected.
 - **AC7** A withdrawal in `Sending` older than the orphan timeout becomes `Unknown`; `Unknown` can move to
   `Failed` (refund) only with provider evidence; never on timeout.
 

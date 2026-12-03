@@ -9,7 +9,8 @@ Publish every event in order per aggregate, and let an event expire only after i
 ## Scope
 - Publisher (Lambda on `events` Streams, 1 s batching window): for each aggregate touched, query events with
   `seq > last_seq` (strong), produce them in order (key = aggregate id, idempotent producer, `acks=all`,
-  compression on), then advance the cursor conditionally. Ignore TTL deletions (service principal).
+  compression on), then advance the cursor conditionally. The event source mapping filters `eventName = INSERT`,
+  so TTL deletions and the confirmer's `expires_at` updates never trigger it.
 - Catch-up mode for an outage over 24 h: parallel Scan of `events` for items past each cursor.
 - S3 confirmer (Lambda on object created by Firehose): read the gzip JSON lines; set `expires_at` (now + 7 d)
   on each event found. Hourly check: alarm on events older than 1 h without `expires_at`.
@@ -22,6 +23,7 @@ Publish every event in order per aggregate, and let an event expire only after i
 - **AC3** With Firehose stopped for a simulated week, no event in DynamoDB gets `expires_at`; after it resumes,
   every event delivered to S3 gets it.
 - **AC4** Every produced event validates against its schema (contract test); an invalid event fails the build.
+- **AC6** The confirmer's `expires_at` writes cause no extra publisher query (filter verified).
 - **AC5** Catch-up after a simulated 30 h outage publishes everything past the cursors in order.
 
 ## Verify

@@ -6,13 +6,9 @@ Choices are argued in ADRs 0001, 0002, 0006 and 0008. Tags: **[A]** assumption, 
 
 ## 1. Stores
 
-| Store | Holds | Why |
-|---|---|---|
-| DynamoDB, 4 tables | Source of truth | Transactions across tables, no hot key, on-demand bursts (ADR 0001) |
-| ElastiCache (Valkey) | Odds, market status, heartbeat | Sub-ms reads; never decides money (ADR 0005) |
-| SQS | Results intake, bucket pages | Durable intake, redelivery (ADR 0003) |
-| MSK Serverless | Events, 30 days | Order per key, replay (ADR 0008) |
-| S3, Object Lock (compliance) | Event history (raw gzip JSON), archive, exports, manifests | Evidence nobody can rewrite, root included |
+**DynamoDB** (4 tables, source of truth: transactions across tables, no hot key, ADR 0001); **ElastiCache
+Valkey** (odds, status, heartbeat; never decides money, ADR 0005); **SQS** (results intake, bucket sweeps);
+**MSK Serverless** (events, 30 days, ADR 0008); **S3 with Object Lock** (evidence, archive, exports, manifests).
 
 | Table | Items | Streams | TTL | PITR |
 |---|---|---|---|---|
@@ -23,28 +19,35 @@ Choices are argued in ADRs 0001, 0002, 0006 and 0008. Tags: **[A]** assumption, 
 
 ## 2. Keys and access patterns
 
-| Item | PK · SK | Main attributes | Write rule |
-|---|---|---|---|
-| Wallet | `W#{user}#{cur}` · `STATE` | `balance`, `seq`, `holds`, `debt`, `status`, `status_version`, `status_seq` | `UpdateItem` on named attributes |
-| Ledger txn | `L#{owner}` · `TX#{seq}` | `txn_id`, type, currency, entries (sum 0), reason, `reverses_txn_id`, `balance_after` | `Put` if absent; never updated |
-| Withdrawal | `WD#{id}` · `STATE` | state, wallet, amount, `version`, `pending_shard` while not final | if `version` unchanged |
-| Bucket state | `B#{market}#{bucket}` · `STATE` | `open` / `closed` | placement checks it; coordinator closes it |
-| Bet | `B#{market}#{bucket}` · `BET#{id}` | stake, odds, state, `placed_at`, `bet_version`, `settled_result_version`, payout, `last_txn_id` | settle if `settled_result_version < v` |
-| Market | `M#{market}` · `STATE` | status, buckets, `applied_result_version`, result, `seq` | if `applied_result_version < v` |
-| Progress | `P#{market}#{v}` · `BUCKET#{b}` | cursor, state | if cursor unchanged |
-| Event | `E#{type}#{id}` · `SEQ#{seq}` | envelope, payload, `expires_at` | with the fact; TTL by the S3 confirmer |
-| Idempotency / deposit | `I#{user}#{key}` / `D#{provider_id}` | payload hash, outcome / `txn_id` | `Put` if absent |
-| Cursor / checkpoint | `C#{type}#{id}` / `K#W#{user}#{cur}` | `last_seq` / archived seq, count, sum | if unchanged |
-
+```
+Item          PK · SK                        Main attributes                     Write rule
+Wallet        W#{user}#{cur} · STATE         balance, seq, holds, debt, status,  UpdateItem, named
+                                             status_version, status_seq          attributes only
+Ledger txn    L#{owner} · TX#{seq}           txn_id, type, entries (sum 0),      Put if absent,
+                                             reason, balance_after               never updated
+Withdrawal    WD#{id} · STATE                state, amount, version, shard       if version unchanged
+Bucket state  B#{market}#{bucket} · STATE    open | closed                       checked by placement
+Bet           B#{market}#{bucket} · BET#{id} stake, odds, state, placed_at,      settle if settled
+                                             versions, payout, last_txn_id       version < v
+Market        M#{market} · STATE             buckets, applied version, closed_v  if applied < v
+Progress      P#{market}#{v} · BUCKET#{b}    cursor, state                       if cursor unchanged
+Event         E#{type}#{id} · SEQ#{seq}      envelope, payload, expires_at       with the fact
+Idempotency   I#{user}#{key} · REQ           request hash, outcome               Put if absent
+Deposit id    D#{provider_id} · REQ          txn_id                              Put if absent
+Cursor        C#{type}#{id} · CUR            last_seq                            if unchanged
+Checkpoint    K#W#{user}#{cur} · ARCHIVE     archived seq, count, sum            if unchanged
+```
+Attribute types are in `specs/contracts/items-and-config.md`.
 `owner` is `W#…` when the user's balance moves, otherwise `B#{bet}` or `WD#{withdrawal}` (a lost bet, a
-confirmed withdrawal). IAM allows `UpdateItem`/`DeleteItem` only on mutable prefixes, never on `L#`.
+confirmed withdrawal). IAM allows `UpdateItem`/`DeleteItem` only on mutable prefixes; only the archiver may
+delete an `L#` item, with `seq ≤` its verified checkpoint.
 `seq` keys are zero-padded to 20 digits; `bet_id` embeds market and bucket, so a bet is read by key;
 `GSI1 = U#{user}, placed_at` (keys only) serves history; sparse `GSI2 = pending_shard` lists open withdrawals. A correction that moves the wallet twice writes **one** wallet update (net delta, `seq = n+2`) and two
 ledger items, since a transaction cannot touch one item twice.
 
 **Access patterns**, all strong reads unless noted: placement does one batch get (`I#…`, `W#…`, unprocessed
 keys retried) and one 7-item transaction; balance is a get of `W#…` (flagged eventual fallback, ADR 0006);
-settlement queries `B#{market}#{b}` after the cursor; `payments` polls `GSI2` every 5–10 s; the publisher
+settlement queries `B#{market}#{b}` after the cursor; a withdrawal request is one transaction with its key; `payments` polls `GSI2`; the publisher
 queries `E#…` after `last_seq`; a wallet is explained by `L#W#…` by `seq`; history uses `GSI1` (eventual).
 
 ## 3. Consistency model
@@ -95,7 +98,8 @@ transaction block, then one file per topic. Events of a fact that posts a ledger
 | `placement-events` (user, 6) | `PlacementRejected` (odds, funds, status, limits) |
 
 **The last copy is kept until the evidence exists.** An event's TTL is set only by the **S3 confirmer**, a
-Lambda of the `publisher` unit triggered when Firehose writes an object: it reads the object and sets
+Lambda of the `publisher` unit triggered when Firehose writes an object (the publisher filters Streams to
+`INSERT`, so these updates never re-trigger it): it reads the object and sets
 `expires_at` (now + 7 days) on each event found. An event that never reaches S3 never expires; an hourly
 check alarms on events older than 1 h without `expires_at`. **Publisher down > 24 h**: a parallel Scan of
 `events` (≈ 420 GB, ≈ $13 [C, V]) finds what is past each cursor and publishes it in `seq` order.
@@ -116,12 +120,10 @@ changing them remaps keys and breaks order.
 
 ## 6. Retention and archive
 
-| Data | Hot (DynamoDB) | Archive (S3, Object Lock) |
-|---|---|---|
-| Ledger transactions, bets, withdrawals | until eligible (rule 1) | 5 years |
-| Wallets / markets, bucket states | while the account exists / 5 years | — |
-| Events | TTL 7 days, set only once the S3 copy is confirmed | raw JSON, 5 years |
-| Idempotency keys / deposit ids / cursors | 7 days (G13) / 5 years / while hot | — / — / with the aggregate |
+Hot retention: ledger transactions, bets and withdrawals until eligible (rule 1), then archived for 5 years;
+wallets while the account exists; markets and bucket states 5 years; events 7 days after their S3 copy is
+confirmed (raw JSON kept 5 years); idempotency keys 7 days (G13); deposit ids 5 years; cursors while their
+aggregate is hot.
 
 **Archive rules.**
 1. **Eligibility by state**: settled, market past the provider's correction window, older than 90 days.

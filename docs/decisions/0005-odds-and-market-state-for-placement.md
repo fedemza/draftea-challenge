@@ -8,11 +8,9 @@ per-user tolerance of 0–5% (C2). We do not know whether the odds service pushe
 and assume ≈ 5k updates/s across ≈ 1,000 live markets **[A]**.
 
 **Options considered.**  
-| | Call the provider per bet | Local cache per task from Kafka | **Shared Redis (Valkey)** |
-|---|---|---|---|
-| Latency | The provider's, inside our p99 | < 0.1 ms | ≈ 0.5–1 ms [V] |
-| Cost/month | Provider limits unknown | ≈ $0.4k of MSK egress, grows per task | ≈ $0.27k (2 × r7g.large, Mexico) |
-| Risk | Provider outage stops placement | Competes with business events | On the critical path; failover takes seconds |
+- **Call the provider per bet**: Latency: The provider's, inside our p99; Cost/month: Provider limits unknown; Risk: Provider outage stops placement.
+- **Local cache per task from Kafka**: Latency: < 0.1 ms; Cost/month: ≈ $0.4k of MSK egress, grows per task; Risk: Competes with business events.
+- **Shared Redis (Valkey)**: Latency: ≈ 0.5–1 ms [V]; Cost/month: ≈ $0.27k (2 × r7g.large, Mexico); Risk: On the critical path; failover takes seconds.
 
 **Decision.**  
 `odds-ingest` writes odds and status to shared Redis, and status changes to the market item.

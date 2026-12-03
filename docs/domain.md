@@ -54,6 +54,8 @@ Technology-agnostic. Stage 2 working document; its content is folded into
   if the provider deduplicates that key; "not found" never proves it was not paid. Funds are never released
   on a timeout or on "not found"; after the provider's settlement period, an operator with a second approver
   decides from the statement.
+- **Withdrawal request**: idempotent on the client's key; one transaction reserves the funds and writes the
+  withdrawal and the key, so a retry returns the same `withdrawal_id`.
 - **Deposit**: credited once per provider transaction id.
 
 ## Business rules
@@ -82,7 +84,8 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 4. Every external input is applied at most once (deposit id, idempotency key, (bet, result version),
    withdrawal id), and a withdrawal is sent to the provider under one stable key.
 5. A bet's final state is the outcome of its market's highest result version.
-6. Entries are immutable and totally ordered per wallet; corrections are new entries.
+6. Entries are immutable and totally ordered per wallet; corrections are new entries. Only the archiver
+   removes a hot copy, after its locked archive copy is verified.
 7. Withdrawal funds are never released without a provider-confirmed failure.
 8. A transaction never mixes currencies.
 

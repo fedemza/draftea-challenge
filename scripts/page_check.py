@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render every page-limited deliverable to A4 PDF with headless Chrome and report its pages.
 
-Format: A4, 20 mm margins, 16 px body and 85% inline code (as GitHub), Mermaid 11 rendered, diagrams kept whole.
+Format: A4, 20 mm margins, GitHub's body (16 px), tables (16 px, 6/13 px padding) and inline code (85%), Mermaid 11 rendered, diagrams kept whole.
 Needs Google Chrome and network access to jsdelivr (marked, mermaid).
 Usage: python3 scripts/page_check.py [--allow-missing]   (a missing deliverable fails unless allowed)
 """
@@ -12,8 +12,8 @@ LIMITS = {"README.md": 1, "docs/assumptions.md": 1, "docs/architecture.md": 6, "
 LIMITS.update({str(p): 1 for p in sorted(pathlib.Path("docs/decisions").glob("0*.md"))})
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 HTML = """<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:20mm}
-body{margin:0;font:16px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1f2328}code{font-size:85%}table{border-collapse:collapse;font-size:14px}
-td,th{border:1px solid #d0d7de;padding:4px 8px}pre{background:#f6f8fa;padding:12px;font-size:13px;white-space:pre-wrap}
+body{margin:0;font:16px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1f2328}code{font-size:85%}table{border-collapse:collapse;font-size:16px}
+td,th{border:1px solid #d0d7de;padding:6px 13px}pre{background:#f6f8fa;padding:12px;font-size:13px;white-space:pre-wrap}
 .mmd{break-inside:avoid;text-align:center}.mmd svg{max-width:100%;height:auto}</style>
 <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script><script type="module">
 import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";

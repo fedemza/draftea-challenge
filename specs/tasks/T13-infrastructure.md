@@ -13,9 +13,11 @@ windows; internal ALB with an LCU reservation; IAM allow-lists; AWS Backup copie
 
 ## Acceptance criteria
 - **AC1** A fresh environment comes up from code alone; a second apply changes nothing.
-- **AC2** IAM denies `UpdateItem`/`DeleteItem` on `L#` keys (verified by an integration call).
+- **AC2** IAM denies `UpdateItem` on `L#` keys to every role, and `DeleteItem` to every role but the archiver.
 - **AC3** An Object Lock object cannot be deleted or shortened, even by an admin role.
-- **AC4** A restore drill in the recovery Region reaches a consistent state from backups and evidence.
+- **AC4** A restore drill reaches a consistent state from backups and evidence; with one confirmed debit planted
+  only in the edge log, that wallet stays frozen and every other wallet reopens.
+- **AC5** SLO metrics, burn-rate alerts and dashboards exist for availability, latency and settlement.
 
 ## Done when
 AC1–AC4 pass in a staging account.

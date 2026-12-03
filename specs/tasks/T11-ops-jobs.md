@@ -12,6 +12,9 @@ Daily proofs, the 5-year archive, and the slow path for late corrections.
 - Archive: eligible items into large daily objects with the index (owner, market, `txn_id`, `seq` range,
   offset); wallet checkpoints; copy, verify, advance checkpoint, delete; idempotent at every step.
 - Rehydration of an archived market for a late correction; then the normal settlement flow.
+- Deletion of hot ledger items only by the archiver role, conditioned on `seq ≤` the verified checkpoint.
+- Manual adjustment command (support, regulator): request and a second, different approver; posts through
+  the normal transaction path with its reason code.
 
 ## Acceptance criteria
 - **AC1** A torn export pair is rechecked next run; an amount mismatch pages at once.
@@ -19,6 +22,8 @@ Daily proofs, the 5-year archive, and the slow path for late corrections.
 - **AC3** After archiving, balance = checkpoint sum + hot entries for every wallet.
 - **AC4** A correction on an archived market whose winners' `L#W#…` entries are also archived reverses every
   bet once, found through the index without scanning the history, and never overrides a newer version.
+- **AC6** The archiver cannot delete an `L#` item above the checkpoint; no other role can delete one at all.
+- **AC7** A manual adjustment approved by its requester is rejected; an approved one emits `ManualAdjustment`.
 - **AC5** An uncredited deposit in the provider statement is credited through `D#…` once.
 
 ## Verify

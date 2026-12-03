@@ -7,12 +7,9 @@ Users are in Mexico, a second country comes within 12 months, and residency rule
 service chosen in ADRs 0001–0006 must exist in the region.
 
 **Options considered (AWS announcements and Price List, 2026-12-02).**  
-| | us-east-1 | **mx-central-1** | Data in Mexico, bus in us-east-1 |
-|---|---|---|---|
-| Services | All | All we use: DynamoDB, MSK Serverless (Apr 2026), Firehose, ElastiCache, Fargate, Lambda, SQS, S3 | All |
-| Residency | At risk | Met | Not met: events carry money data |
-| Latency to users | +≈ 50–60 ms [V] | Lowest | As Mexico for the API |
-| Prices | Base | +5% on every pair read | Plus cross-region transfer |
+- **us-east-1**: Services: All; Residency: At risk; Latency to users: +≈ 50–60 ms [V]; Prices: Base.
+- **mx-central-1**: Services: All we use: DynamoDB, MSK Serverless (Apr 2026), Firehose, ElastiCache, Fargate, Lambda, SQS, S3; Residency: Met; Latency to users: Lowest; Prices: +5% on every pair read.
+- **Data in Mexico, bus in us-east-1**: Services: All; Residency: Not met: events carry money data; Latency to users: As Mexico for the API; Prices: Plus cross-region transfer.
 
 **Decision.**  
 **mx-central-1, single region, multi-AZ.** We pay ≈ +5% to remove the regulatory risk, cut latency and avoid

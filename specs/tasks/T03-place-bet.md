@@ -15,6 +15,8 @@
 - 7-item transaction (`docs/architecture.md` §3). Wallet condition failure: funds or status → final 422/403
   stored under the key; only `seq` moved → retry from the batch read, at most 3, then 503 not stored.
 - Rejections are stored under the key and emit `PlacementRejected`.
+- Placement shedding valve (C6, ADR 0003): a global limiter the settlement watchdog can lower; shed requests get
+  `503 shedding`, retryable and not stored. Contract: `specs/contracts/http-api.yaml`.
 
 ## Acceptance criteria
 - **AC1** (Q1) 50 concurrent bets on one wallet whose stakes exceed the balance: accepted stakes ≤ balance,
@@ -29,6 +31,7 @@
   changed after the read.
 - **AC7** Every accepted bet emits `WalletTransactionPosted` (reason `BetPlaced`) and `BetPlaced`, valid against
   the schemas, sharing `txn_id` and `correlation_id`.
+- **AC9** With the valve lowered to 30%, ≈ 70% of placements get `503 shedding` and none is stored under its key.
 - **AC8** Server-side p99 of the handler under 1k req/s on DynamoDB Local is reported (not asserted).
 
 ## Verify

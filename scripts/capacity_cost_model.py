@@ -113,7 +113,7 @@ for b in (100, 200, 300):
     r_live = (b * 730 - (b / 2) * 510) / 220
     live = max(141, math.ceil((r_live * 20 / 1000 + r_live * 1.1 / 300) * 1.3))
     wallet = 6 * 510 + live * 220 + (420 - live) * 24
-    others = 2 * 510 + 10 * 220 + 30 * 8 + 2920 + 12 * 24 + 1460 + 730 + 730 + 150   # settlement 10 in live windows
+    others = 2 * 510 + 15 * 220 + 25 * 8 + 2920 + 12 * 24 + 1460 + 730 + 730 + 150   # settlement 15 in live windows (N+1 AZ)
     vcpu = wallet + others
     lcu = b * 21.1 * 2e3 * 3600 / 1e9                                       # 2 KB per request [A]
     row("Fargate + ALB", b, vcpu * (P["vcpu_h"] + 2 * P["gb_h"]) + P["alb_h"] * H + lcu * P["lcu_h"] * H

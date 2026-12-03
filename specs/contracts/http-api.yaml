@@ -1,0 +1,110 @@
+openapi: 3.0.3
+info:
+  title: wallet-api (internal, behind Draftea's edge)
+  version: 1.0.0
+  description: >
+    Minimal contract for T03, T04 and T09. Money is integer minor units; odds are decimal strings.
+    The user is the token's `sub`; it never appears in paths or bodies.
+security: [{ bearer: [] }]
+paths:
+  /bets:
+    post:
+      summary: Place a bet (idempotent)
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [market_id, selection_id, stake, currency, odds]
+              properties:
+                market_id: { type: string }
+                selection_id: { type: string }
+                stake: { type: integer, minimum: 1, description: minor units, capped by stake limits }
+                currency: { type: string, pattern: '^[A-Z]{3}$' }
+                odds: { type: string, pattern: '^[1-9][0-9]*\.[0-9]{2,4}$' }
+                tolerance_bps: { type: integer, minimum: 0, maximum: 500, default: 0 }
+      responses:
+        '201': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Bet' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    get:
+      summary: Bet history (eventual, GSI1)
+      parameters: [{ name: cursor, in: query, schema: { type: string } }]
+      responses: { '200': { description: Page of bets } }
+  /bets/{bet_id}:
+    get:
+      parameters: [{ name: bet_id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: The bet, content: { application/json: { schema: { $ref: '#/components/schemas/Bet' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /wallets/{currency}:
+    get:
+      parameters: [{ name: currency, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Balance (strong read; stale_possible on fallback)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currency, balance, withdrawable, seq, stale_possible]
+                properties:
+                  currency: { type: string }
+                  balance: { type: integer }
+                  withdrawable: { type: integer }
+                  seq: { type: integer }
+                  in_debt: { type: boolean }
+                  stale_possible: { type: boolean }
+  /withdrawals:
+    post:
+      summary: Request a withdrawal (idempotent; reserves funds)
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, currency]
+              properties:
+                amount: { type: integer, minimum: 1 }
+                currency: { type: string }
+      responses:
+        '201': { description: Reserved; the same key always returns the same withdrawal_id }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client ULID; kept 7 days; older or more than 1 h in the future is rejected (G13)
+      schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+  schemas:
+    Bet:
+      type: object
+      required: [bet_id, state, stake, currency, accepted_odds]
+      properties:
+        bet_id: { type: string }
+        state: { type: string, enum: [open, won, lost, void] }
+        stake: { type: integer }
+        currency: { type: string }
+        accepted_odds: { type: string }
+    Error:
+      type: object
+      required: [code, retryable]
+      properties:
+        code:
+          type: string
+          enum: [odds_moved, market_suspended, market_closed, insufficient_funds, account_blocked, stake_limits,
+                 key_conflict, key_expired, contention, shedding, unavailable]
+        retryable: { type: boolean }
+        current_odds: { type: string }
+  responses:
+    Error: { description: Typed error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }

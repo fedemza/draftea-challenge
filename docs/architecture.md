@@ -48,16 +48,14 @@ flowchart LR
 ```
 *odds-ingest and stream-jobs also write DynamoDB (market status, user status). `payments` polls pending withdrawals; it reads no Kafka.*
 
-| Unit | Runs on, scales on | If it fails |
-|---|---|---|
-| `wallet-api` | Fargate; RPS, CPU, match calendar | Placement and balance reads fail: the 99.95% SLO |
-| `odds-ingest` | Fargate, 2 tasks | Cache not fresh: bounded provider fallback, then retryable rejections. Settlement goes on (C6) |
-| `results-ingest` | Fargate, 2 tasks | Settlement waits; the provider redelivers. Placement goes on |
-| `settlement` | Fargate; SQS depth, match calendar | Messages are redelivered; the watchdog re-enqueues stalled buckets (§5) |
-| `payments` | Fargate, 2 tasks; holds the payment secrets | Deposits wait for provider retries [A]; withdrawals wait, reserved |
-| `publisher` | Lambda per Streams shard, plus the S3 confirmer | Events delayed, not lost: an event leaves DynamoDB only after its copy is in S3 |
-| `stream-jobs` | Fargate, per Kafka partition | System projections and user status lag (alarm on lag) |
-| `ops-jobs` | Fargate scheduled tasks | Detection delayed; on no money path |
+- `wallet-api` (Fargate; RPS, CPU, match calendar): if it fails, placement and balance reads fail: the 99.95% SLO.
+- `odds-ingest` (Fargate, 2 tasks): if it fails, cache not fresh: bounded provider fallback, then retryable rejections. Settlement goes on (C6).
+- `results-ingest` (Fargate, 2 tasks): if it fails, settlement waits; the provider redelivers. Placement goes on.
+- `settlement` (Fargate; SQS depth, match calendar): if it fails, messages are redelivered; the watchdog re-enqueues stalled buckets (§5).
+- `payments` (Fargate, 2 tasks; holds the payment secrets): if it fails, deposits wait for provider retries [A]; withdrawals wait, reserved.
+- `publisher` (Lambda per Streams shard, plus the S3 confirmer): if it fails, events delayed, not lost: an event leaves DynamoDB only after its copy is in S3.
+- `stream-jobs` (Fargate, per Kafka partition): if it fails, system projections and user status lag (alarm on lag).
+- `ops-jobs` (Fargate scheduled tasks): if it fails, detection delayed; on no money path.
 
 - **Edge (5.2).** Draftea's edge does TLS, WAF, rate limiting and authentication (G12); an internal ALB
   is enough behind it. API Gateway defaults to 2,500 RPS in Mexico (our bursts: ~250k) and costs ≈ $10.5k/month against < $1k for an ALB [V].
@@ -106,7 +104,7 @@ sequenceDiagram
   **Insufficient funds** is final and stored. **Contention** (only `seq` moved) is retried; after 3
   attempts a retryable 503 is returned and not stored, so the key can still succeed (ADR 0002). Unprocessed
   keys of the batch read are retried, never taken as absent; a recomputed transaction gets a new token.
-- The bet goes to bucket `hash(bet_id) mod N` of its market (N fixed at market creation, 80 for 500k bets). The
+- The bet goes to bucket `hash(bet_id) mod N` of its market (N fixed at market creation, 128 for 500k bets). The
   p99 budget is one batch read, one Redis read and one transaction [V].
 
 ## 4. Settlement (questions 3 and 4)
@@ -131,12 +129,12 @@ sequenceDiagram
   else v < applied_result_version
     K->>K: record as stale, stop
   end
-  K->>D: on every path: close all N buckets of M (idempotent), then verify all N closed
+  K->>D: on every path: close all N buckets (idempotent), verify them, set the market's close barrier
   K->>Q: one message per bucket not yet swept (batches, failed entries retried)
   K->>Q: delete the result message only after every bucket is enqueued
   par every bucket, across workers
     Q->>W: bucket (M, v, b)
-    W->>D: verify the bucket is closed, or close it (no sweep of an open bucket)
+    W->>D: check the market's close barrier for v (no sweep before it)
     loop pages of 100 bets after the bucket's cursor (strong query)
       W->>D: one transaction per bet, bets of a page in parallel: if bet.settled_result_version < v<br/>+ wallet credit and hold for won or void + ledger + event
       W->>D: advance the cursor only when every bet of the page is applied
@@ -155,12 +153,12 @@ sequenceDiagram
   outcome, with holds and debt as in C1.
 - **Admission cut, no dependency on the bus.** The bucket close is the boundary: placement checks its bucket
   inside the transaction, so a racing bet either commits before the close, and the sweep sees it, or is
-  rejected. Every path, replays included, closes all N buckets before fan-out, and a worker never sweeps an
-  open bucket. Bets committed between `received_at` and the close (≈ 1 s, measured [A]) are settled; voiding
-  them would need an ordered boundary, not a clock comparison (G11). A market is complete when all N buckets
-  are swept to their end. Corrections never reopen buckets.
+  rejected. Every path, replays included, closes all N buckets and sets a barrier before fan-out; workers and
+  the watchdog sweep only after it. Bets between `received_at` and the close (≈ 1 s [A]) are settled (G11).
+  **Conditional decision [V]**: if concurrent checks on one bucket item conflict on real DynamoDB, the
+  fallback is late-bet detection from `betting` Streams plus a re-sweep (ADR 0001); T02b measures it first.
 - **Duration**: 95% of 500k within 60 s, after ≈ 5 s of intake and close, needs ≈ 8.7k bets/s [C]: live windows
-  keep 10 settlement tasks (10k/s at 1k per task [A, V]). The 8k/s floor is the degradation floor for 5 min.
+  keep 15 settlement tasks (10k/s after losing an AZ, at 1k per task [A, V]); 8k/s is the 5-minute floor.
 
 ## 5. Failure case: a worker dies after paying, before it records progress
 
@@ -192,8 +190,8 @@ sequenceDiagram
   The cursor and the SQS delete are only optimisations: losing them costs re-reads, never money.
 - **Unknown outcome** (commit timeout): retried with the same `ClientRequestToken` and the same items (idempotent for 10 min
   [V]); the bet condition holds anyway. A **zombie worker** is stopped by the same conditions and the cursor's.
-- **Effect on the SLO**: a crash delays only the buckets it held, by ≈ 15–20 s (one of 80 is 1.25% [C]).
-  Capping a worker at 2 buckets per market [A] limits one crash to ≈ 2.5%; it is not an SLO guarantee, since
+- **Effect on the SLO**: a crash delays only the buckets it held, by ≈ 15–20 s (one of 128 is 0.8% [C]).
+  Capping a worker at 2 buckets per market [A] limits one crash to ≈ 1.6%; it is not an SLO guarantee, since
   several crashes or throttling can still miss 60 s (measured in `operations.md`). The watchdog (30 s)
   re-enqueues stalled buckets and alarms if open bets remain on a settled market after 5 minutes.
 
@@ -217,22 +215,9 @@ expected `seq`. The DynamoDB adapter turns that into a conditional transaction: 
 atomicity, the domain is testable without AWS. CI fails if `domain` imports adapters or the AWS SDK,
 a guardrail for the AI agent too (`specs/`). One repository and one layout suit a team of six.
 
-| Patterns used | Where |
-|---|---|
-| Double-entry ledger, state machines, optimistic `seq` | `domain`, ADR 0002 |
-| Outbox, resequencer, idempotent consumer and keys | ADR 0001, 0008, §3 |
-| Competing consumers, durable fan-out, checkpoints | ADR 0003, §4–5 |
-| Anti-corruption layer | every external input |
-| Circuit breaker, rate limiter, single-flight, bulkhead, shedding | ADR 0005, 0003 |
+**Patterns used**: Double-entry ledger, state machines, optimistic `seq` (`domain`, ADR 0002); Outbox, resequencer, idempotent consumer and keys (ADR 0001, 0008, §3); Competing consumers, durable fan-out, checkpoints (ADR 0003, §4–5); Anti-corruption layer (every external input); Circuit breaker, rate limiter, single-flight, bulkhead, shedding (ADR 0005, 0003).
 
-| Left out | Why |
-|---|---|
-| Event sourcing | Balance check needs current state in one item; replays add work, not safety |
-| CQRS read store | Strong reads straight from DynamoDB (ADR 0006) |
-| Sagas, microservices | Placement is one transaction; a split needs compensations |
-| Actor per user | Contention too low to pay its latency (ADR 0002) |
-| ORM, generic repository | Hides the keys and conditions that matter |
-| Heavy tactical DDD | Ceremony without risk reduction at this size |
+**Considered and left out**: **Event sourcing**: balance check needs current state in one item; replays add work, not safety; **CQRS read store**: strong reads straight from DynamoDB (ADR 0006); **Sagas, microservices**: placement is one transaction; a split needs compensations; **Actor per user**: contention too low to pay its latency (ADR 0002); **ORM, generic repository**: hides the keys and conditions that matter; **Heavy tactical DDD**: ceremony without risk reduction at this size.
 
 **Tests.** (1) *Domain*, every PR: property tests (entries sum to zero, result versions, `floor` payout).
 (2) *Adapter integration*: concurrency and atomicity live in DynamoDB conditions, so they need a store.
