@@ -55,7 +55,7 @@ another architecture.
 
 ## 5. What breaks first at 10× (question 7)
 10× = 120k placements/s, 2.4M reads/s, 20M bets settling: 5.7M WRU/s, 712k events/s. (1) **MSK Serverless and
-the publisher** (throughput, ≈ 2,100 shards, connections) → MSK Express, long-lived producers. (2) **Market buckets** → N = 1,280, so progress items are created in idempotent batches (> 100 items).
+the publisher** (throughput, ≈ 2,100 shards, connections) → MSK Express, long-lived producers. (2) **Market buckets** → N = 1,280: ten times the closes, progress items (idempotent batches) and messages per result.
 (3) **Quotas** (DynamoDB, Fargate) and Redis cluster mode. Alert when MSK egress, Lambda concurrency,
 connections or requests pass 50% of a limit; migrate at 70%.
 

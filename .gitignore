@@ -26,3 +26,6 @@ ai/transcripts-raw/
 *.test
 *.out
 coverage.*
+
+# Local study notes for the defense (not part of the submission).
+estudio/

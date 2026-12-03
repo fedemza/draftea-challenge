@@ -123,7 +123,7 @@ sequenceDiagram
   I-->>P: ack only after SQS accepted it
   Q->>K: result (M, v)
   alt v > applied_result_version
-    K->>D: one transaction: store result, applied_result_version = v, a progress item per bucket
+    K->>D: store result and applied_result_version = v, then progress items in idempotent batches (≤ 100 actions)
   else v = applied_result_version (replay, crash or duplicate)
     K->>D: read the progress items: resume, no new effect
   else v < applied_result_version
