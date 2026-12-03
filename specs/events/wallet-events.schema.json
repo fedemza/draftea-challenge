@@ -99,7 +99,8 @@
                 "ticket": {
                   "type": "string"
                 }
-              }
+              },
+              "description": "Required for ManualAdjustment; the domain checks requested_by differs from approved_by."
             }
           }
         },
@@ -113,7 +114,32 @@
           ],
           "description": "Set when the balance crosses zero"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "properties": {
+                  "type": {
+                    "const": "ManualAdjustment"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "required": [
+                  "type",
+                  "adjustment"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "WalletStatusChanged": {
       "type": "object",

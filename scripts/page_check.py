@@ -2,7 +2,8 @@
 """Render every page-limited deliverable to A4 PDF with headless Chrome and report its pages.
 
 Format: A4, 20 mm margins, 16 px body and 85% inline code (as GitHub), Mermaid 11 rendered, diagrams kept whole.
-Needs Google Chrome and network access to jsdelivr (marked, mermaid). Usage: python3 scripts/page_check.py
+Needs Google Chrome and network access to jsdelivr (marked, mermaid).
+Usage: python3 scripts/page_check.py [--allow-missing]   (a missing deliverable fails unless allowed)
 """
 import json, pathlib, re, subprocess, sys, tempfile
 
@@ -28,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for doc, limit in LIMITS.items():
         src = pathlib.Path(doc)
         if not src.exists():
-            print(f"{doc:55} missing"); continue
+            print(f"{doc:55} missing"); ok &= "--allow-missing" in sys.argv; continue
         html, pdf = pathlib.Path(tmp, "p.html"), pathlib.Path(tmp, "p.pdf")
         html.write_text(HTML.replace("__MD__", json.dumps(src.read_text())))
         subprocess.run([CHROME, "--headless=new", "--disable-gpu", f"--user-data-dir={tmp}/profile",

@@ -89,7 +89,7 @@
             }
           },
           "minItems": 1,
-          "description": "Full snapshot: every selection of the market (G2)"
+          "description": "Full snapshot: every selection of the market exactly once (checked by the domain against the market's selections, not by this schema)"
         }
       }
     },

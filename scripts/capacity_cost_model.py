@@ -102,7 +102,7 @@ for b in (100, 200, 300):
     row("MSK, Firehose, Lambda (publisher, S3 ack)", b,
         P["msk_h"] * H + 120 * P["part_h"] * H + comp * (P["msk_in"] + 5 * P["msk_out"] + P["msk_store"])
         + ev_tb * 1e3 * P["firehose"] + 2 * (events * 0.005 * P["lam_gbs"] + events / 100 * P["lam_req"])
-        + 256 * 220 * 0.5 * 3600 * 0.0000042)          # provisioned concurrency in live windows [A, V]
+        + 256 * 220 * 0.5 * 3600 * 0.0000042)          # provisioned concurrency in live windows [A, V]; 1 s batching window
     monthly_tb = ev_tb / 5 + bets_day * 30 * 1.8e3 / 4 / 1e12 + recon_tb / 4     # gzip [A], batched objects
     s3 = monthly_tb * 1e3 * (3 * P["s3"] + 57 * P["gda"])                       # year 5
     row("S3 archive (year 5) + regional recovery", b,
@@ -113,7 +113,7 @@ for b in (100, 200, 300):
     r_live = (b * 730 - (b / 2) * 510) / 220
     live = max(141, math.ceil((r_live * 20 / 1000 + r_live * 1.1 / 300) * 1.3))
     wallet = 6 * 510 + live * 220 + (420 - live) * 24
-    others = 1460 + 38 * 8 + 2920 + 12 * 24 + 1460 + 730 + 730 + 150
+    others = 2 * 510 + 10 * 220 + 30 * 8 + 2920 + 12 * 24 + 1460 + 730 + 730 + 150   # settlement 10 in live windows
     vcpu = wallet + others
     lcu = b * 21.1 * 2e3 * 3600 / 1e9                                       # 2 KB per request [A]
     row("Fargate + ALB", b, vcpu * (P["vcpu_h"] + 2 * P["gb_h"]) + P["alb_h"] * H + lcu * P["lcu_h"] * H

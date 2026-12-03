@@ -23,7 +23,7 @@ trusted only within bounds (e.g. 1 s / 500 ms **[A]**), cached 100 ms per task. 
 
 **What we give up.**  
 Redis on the placement path; rejections while the cache is untrusted; the feed-lag window before a suspension
-is seen (G11). A bet committed after the result was received is voided (`domain.md` rule 6).
+is seen (G11). The bucket close bounds what settlement admits (`domain.md` rule 6).
 
 **What would make us change our mind.**  
 A provider sustaining 12k req/s at low p99; a reconfirmation load at 0% tolerance that changes capacity.

@@ -48,9 +48,12 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 - **Market admission**: each bucket of a market is `open` until settlement closes it; a closed bucket
   rejects new bets, so every accepted bet is visible to the sweep that follows.
 - **Withdrawal**: `Reserved` → `Sending` (claimed before calling the provider) → `Sent` → `Confirmed` |
-  `Failed`. No answer moves it to `Unknown`, resolved only by querying the provider with the same
-  `withdrawal_id` or by reconciliation; it is re-sent only if the provider deduplicates that key.
-  Funds are never released on a timeout.
+  `Failed`. No answer moves it to `Unknown`. A `Sending` claim older than 2 min [A] is orphaned and becomes
+  `Unknown`. `Unknown` is resolved only by evidence: the provider's status for `withdrawal_id` (paid →
+  `Confirmed`, failed → `Failed` with refund, pending → `Sent`), or the provider statement. It is re-sent only
+  if the provider deduplicates that key; "not found" never proves it was not paid. Funds are never released
+  on a timeout or on "not found"; after the provider's settlement period, an operator with a second approver
+  decides from the statement.
 - **Deposit**: credited once per provider transaction id.
 
 ## Business rules
@@ -65,9 +68,9 @@ Technology-agnostic. Stage 2 working document; its content is folded into
 5. **Withdrawable** = `max(0, balance − active_holds)`. Holds cover every settlement credit (full
    payout including stake, and void refunds) for a configurable window (10 min). A correction
    inside the window removes the hold of the reversed credit.
-6. **Past-posting** from outside (the event happened, the feed has not said so) is out of scope (G11).
-   Inside our system, a bet committed after we received the market's result is **voided** (stake
-   refunded) and raises an alarm, never settled with the known result.
+6. **Admission boundary**: a bet is eligible for settlement if it committed before its bucket was closed;
+   after the close it is rejected. Bets committed between the result's arrival and the close are settled,
+   and that window is measured. External past-posting is out of scope (G11).
 7. **Manual adjustments** need a reason code and a second approver, and are posted like any other
    transaction. Late corrections on archived markets do not use them: their bets are rehydrated and
    settled by the normal flow, so each bet keeps a correct state and version.

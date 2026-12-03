@@ -62,3 +62,22 @@ simplest fix, no new technology and no redesign of what works, and to consult on
 | R9, L8, L9 | Documents aligned (ADR figures, diagram, counts, labels); ULID clock correction in G13; batched progress items at 10× |
 | R15 | Every limited document now fits (`scripts/page_check.py`): assumptions 1, ADRs 1 each, architecture 6, data-and-events 5, operations 3 |
 | Later | L1 odds per selection (specs), L2 migration ownership (specs), L3 p99 budget (load test), L4 on-call load, L5 question 9, L6 transcript index (stage 10), L7 audit transcripts (7R close) |
+
+## Re-audit after 7R (Codex, commit `211dbdd`)
+Score 84/100 for the work, 77/100 if delivered as is. The human asked the AI to fix its three main findings
+and the concrete minor ones without reopening a review stage, and to move the rest into specs.
+
+| Finding | Verdict | Resolution |
+|---|---|---|
+| A coordinator replay could skip closing the remaining buckets | Agree | Every path closes and verifies all N buckets before fan-out; a worker never sweeps an open bucket; complete = all N swept |
+| "Committed after `received_at`" cannot be decided by clocks | Agree | The bucket close is the admission boundary; bets between arrival and close are settled and the window measured; voiding them is G11 |
+| A `Sending` claim can be orphaned | Agree | Orphaned after 2 min → `Unknown`; resolved only by provider evidence; "not found" never releases funds |
+| `ManualAdjustment` without approvals; a selection both won and lost | Agree | Schema requires approval data; the domain checks distinct approvers and an exact snapshot (spec T01) |
+| ADR 0003 "open bucket"; catalog misses adjustments and migration | Agree | Fixed |
+| Lambda batching window is whole seconds; 50% thresholds already reached | Agree | 1 s window, ≈ 3k requests/s; alert at 50%, migrate at 70% |
+| Two settlement tasks cannot meet 60 s for an unflagged 500k market | Agree | 10 settlement tasks in live windows (≈ +$0.07k/month); 8k/s stays the 5-minute floor |
+| Partial regional reopening not demonstrated; ALB logs are best effort | Agree | Requires Draftea's durable request log proven in a drill; otherwise nothing reopens |
+| Reversing an archived winner needs its wallet entry by id | Agree | Archive index includes `txn_id`; acceptance test in T11 |
+| Incremental consumers vs. projections needing history | Agree | Distinguished in `data-and-events.md` §5 |
+| `page_check` succeeds when deliverables are missing | Agree | Fails unless `--allow-missing` |
+| Corrections and backlog variant in the cost model | Partly | Load test scenario (T12), not a model change |

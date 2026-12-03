@@ -38,7 +38,7 @@ Choices are argued in ADRs 0001, 0002, 0006 and 0008. Tags: **[A]** assumption, 
 
 `owner` is `W#…` when the user's balance moves, otherwise `B#{bet}` or `WD#{withdrawal}` (a lost bet, a
 confirmed withdrawal). IAM allows `UpdateItem`/`DeleteItem` only on mutable prefixes, never on `L#`.
-`seq` sort keys are zero-padded to 20 digits. `bet_id` embeds market and bucket, so a bet is read by key;
+`seq` keys are zero-padded to 20 digits; `bet_id` embeds market and bucket, so a bet is read by key;
 `GSI1 = U#{user}, placed_at` (keys only) serves history; sparse `GSI2 = pending_shard` lists open withdrawals. A correction that moves the wallet twice writes **one** wallet update (net delta, `seq = n+2`) and two
 ledger items, since a transaction cannot touch one item twice.
 
@@ -76,9 +76,9 @@ same transaction; system-account balances are an asynchronous projection of the 
    holds are recomputed from credits in the window. A lost table is restored with PITR (35 days [V]).
 
 ## 5. Events for other teams (question 6)
-**Guarantees.** At least once. Per aggregate (`aggregate_type`, `aggregate_id`), the first delivery of each
-`seq` arrives in order and without gaps; duplicates can follow and are ignored with `last_seq`. A consumer
-joining after the 30-day retention starts from the S3 history or from its first event's `seq`. Every topic is
+**Guarantees.** At least once; per aggregate (`aggregate_type`, `aggregate_id`) the first delivery of each `seq`
+is in order and gapless, and later duplicates are ignored with `last_seq`. A consumer
+joining after the 30-day retention that needs only new facts starts at its first `seq`; a projection needing history (balances) rebuilds from the S3 history. Every topic is
 complete and ordered by its key on its own: a fact touching a wallet and a bet emits one event on each
 (ADR 0008). No order across keys or topics.
 
@@ -88,7 +88,7 @@ transaction block, then one file per topic. Events of a fact that posts a ledger
 
 | Topic (key, partitions [A]) | Events |
 |---|---|
-| `wallet-events` (wallet, 48) | `WalletTransactionPosted` with `reason`: `BetPlaced`, `BetWon`, `BetVoided`, `BetSettlementReversed`, `DepositCredited`, `WithdrawalReserved`, `WithdrawalRefunded`, `DebtWrittenOff`; flag `debt: started / cleared`. `WalletStatusChanged` (own `status_seq`) |
+| `wallet-events` (wallet, 48) | `WalletTransactionPosted` with `reason`: `BetPlaced`, `BetWon`, `BetVoided`, `BetSettlementReversed`, `DepositCredited`, `WithdrawalReserved`, `WithdrawalRefunded`, `DebtWrittenOff`, `ManualAdjustment`, `MigrationIn/Out`; flag `debt: started / cleared`. `WalletStatusChanged` (own `status_seq`) |
 | `bet-events` (bet, 48) | `BetPlaced`, `BetWon`, `BetLost`, `BetVoided`, `BetSettlementReversed` |
 | `withdrawal-events` (withdrawal, 6) | `WithdrawalReserved`, `WithdrawalSent`, `WithdrawalConfirmed`, `WithdrawalFailed`, `WithdrawalUnknown` |
 | `market-events` (market, 12) | `MarketResultApplied` (provider version), `MarketResultStale`, `MarketSettlementCompleted` (counts, duration) |
@@ -112,7 +112,7 @@ changing them remaps keys and breaks order.
    ignore unknown fields and enum values.
 3. A breaking change is a new major on a new topic (`….v2`), rendered by the publisher from the same item;
    v1 stops only when no group has read it for N days [A] **and** every owner confirms (30 days minimum).
-4. Consumers and the Glue table change before producers; contract tests are in `specs/`.
+4. Consumers and the Glue table change before producers (contract tests in `specs/`).
 
 ## 6. Retention and archive
 
@@ -127,7 +127,7 @@ changing them remaps keys and breaks order.
 1. **Eligibility by state**: settled, market past the provider's correction window, older than 90 days.
    Open bets and unresolved withdrawals never leave the hot store.
 2. **Copy, verify, then delete, idempotent at every step.** Items go in large daily objects (≈ 100 MB of gzip
-   JSON lines, never one per owner) with a locked index of owner, market, `seq` range and offset. Only wallets
+   JSON lines, never one per owner) with a locked index of owner, market, `txn_id`, `seq` range and offset. Only wallets
    need a checkpoint (`K#W#…`: last archived `seq`, count, sum); a market's bets and their `L#B#…`
    transactions move together. Steps: write, verify count/sum/checksum, advance the checkpoint if unchanged,
    delete. A crash restarts from the checkpoint. Balance = checkpoint sum + hot entries after it.

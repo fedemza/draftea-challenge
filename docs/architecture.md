@@ -126,16 +126,17 @@ sequenceDiagram
   Q->>K: result (M, v)
   alt v > applied_result_version
     K->>D: one transaction: store result, applied_result_version = v, a progress item per bucket
-    K->>D: close every bucket of M (idempotent batches)
   else v = applied_result_version (replay, crash or duplicate)
     K->>D: read the progress items: resume, no new effect
   else v < applied_result_version
-    K->>K: record as stale
+    K->>K: record as stale, stop
   end
-  K->>Q: one message per bucket not done (batches, failed entries retried)
+  K->>D: on every path: close all N buckets of M (idempotent), then verify all N closed
+  K->>Q: one message per bucket not yet swept (batches, failed entries retried)
   K->>Q: delete the result message only after every bucket is enqueued
   par every bucket, across workers
     Q->>W: bucket (M, v, b)
+    W->>D: verify the bucket is closed, or close it (no sweep of an open bucket)
     loop pages of 100 bets after the bucket's cursor (strong query)
       W->>D: one transaction per bet, bets of a page in parallel: if bet.settled_result_version < v<br/>+ wallet credit and hold for won or void + ledger + event
       W->>D: advance the cursor only when every bet of the page is applied
@@ -144,25 +145,22 @@ sequenceDiagram
   end
 ```
 
-- **Versions only move forward.** The market takes v only if `applied_result_version < v`, and each bet only
-  if `settled_result_version < v`, so a stale worker still holding v1 cannot undo a v2 correction. These are the provider's versions, which
-  may skip numbers; events use each aggregate's own contiguous `seq`. A worker
-  also drops its message when the market has moved past its v, to avoid paying and then reversing.
-- **No lost result.** The provider is acked only once the result is in SQS. The coordinator deletes that
-  message only after every bucket message is accepted; if it dies halfway, the message reappears and the
-  same version resumes from the progress items. If the provider never sends a result, the watchdog alarms
-  on a market closed in the odds feed with no result after N minutes [A]; `results-ingest` then pulls it
-  from the provider's API if there is one, or an operator loads it, audited (G2).
-- **Duplicate result**: same version, so it only resumes the fan-out and every bet condition fails.
-  **Out of order**: a lower version is recorded and ignored.
-  **Correction**: a higher version re-runs the same flow; each bet settled at an older version gets a
-  full reversal plus the new outcome, with holds and debt as in C1 (rules in `data-and-events.md`).
-- **Admission cut, no dependency on the bus.** Buckets are closed before any sweep, and placement checks its
-  bucket inside the transaction: a racing bet either commits first, and the sweep sees it, or fails. A bet
-  committed after `received_at` is voided and alarmed (domain rule 6). A market is complete only when every
-  closed bucket has been swept to its end.
-- **Duration**: 95% of 500k in 60 s needs ≥ 7.9k bets/s [C]; tables are pre-warmed to S3 + 20%, workers sized
-  on measured rate [V]. The 8k/s floor settles 2M bets in 250 s, within 5 minutes (ADR 0003).
+- **Versions only move forward**: the market takes v only if `applied_result_version < v` and each bet only if
+  `settled_result_version < v` (provider versions; events use each aggregate's `seq`), so a stale worker
+  cannot undo a correction; it also drops its message once the market has moved past its v.
+- **No lost result**: the provider is acked once the result is in SQS; the coordinator deletes it only after
+  the fan-out, so a crash replays the same version. A market closed without result is pulled or loaded (G2).
+- **Duplicate**: resumes the fan-out; every bet condition fails. **Out of order**: recorded and ignored.
+  **Correction**: a higher version re-runs the flow; bets settled earlier get a full reversal plus the new
+  outcome, with holds and debt as in C1.
+- **Admission cut, no dependency on the bus.** The bucket close is the boundary: placement checks its bucket
+  inside the transaction, so a racing bet either commits before the close, and the sweep sees it, or is
+  rejected. Every path, replays included, closes all N buckets before fan-out, and a worker never sweeps an
+  open bucket. Bets committed between `received_at` and the close (≈ 1 s, measured [A]) are settled; voiding
+  them would need an ordered boundary, not a clock comparison (G11). A market is complete when all N buckets
+  are swept to their end. Corrections never reopen buckets.
+- **Duration**: 95% of 500k within 60 s, after ≈ 5 s of intake and close, needs ≈ 8.7k bets/s [C]: live windows
+  keep 10 settlement tasks (10k/s at 1k per task [A, V]). The 8k/s floor is the degradation floor for 5 min.
 
 ## 5. Failure case: a worker dies after paying, before it records progress
 
